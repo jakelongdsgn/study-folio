@@ -6,6 +6,9 @@ description: >-
   whenever the user asks to design or run an experiment, set up a benchmark
   or A/B test, lock inputs or scoring gates, verify reproducibility, or
   update a TOPICS_INDEX.md experiment portfolio.
+license: MIT
+metadata:
+  version: "0.1.0"
 ---
 
 # study-folio

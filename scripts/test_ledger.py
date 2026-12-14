@@ -210,6 +210,12 @@ class TestUnitPrimitives(unittest.TestCase):
             self.assertIsNone(ledger.safe_resolve_within(base, "../outside.txt"))
             self.assertIsNotNone(ledger.safe_resolve_within(base, "inputs/a.json"))
 
+    def test_cli_version_flag(self) -> None:
+        code, out, err = run_cli(["--version"])
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+        self.assertEqual(out.strip(), f"study-folio {ledger.__version__} (schema {ledger.SCHEMA_VERSION})")
+
 
 class TestEndToEndWorkflow(unittest.TestCase):
     """End-to-end tests for init, freeze, verify, and index."""

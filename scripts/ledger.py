@@ -41,6 +41,7 @@ import sys
 import tempfile
 from typing import Any, Literal, Sequence
 
+__version__ = "0.1.0"
 SCHEMA_VERSION = "0.1"
 VALID_VERDICTS: frozenset[str] = frozenset({"PASS", "FAIL", "PARTIAL", "FALSIFIED", "INCONCLUSIVE"})
 RESERVED_TOPIC_SLUGS: frozenset[str] = frozenset({"scratch", "_standards", "_template", "_example"})
@@ -2293,6 +2294,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ledger.py",
         description="study-folio: Pure-stdlib CLI for experiment freezing, verification, and indexing.",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"study-folio {__version__} (schema {SCHEMA_VERSION})",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
