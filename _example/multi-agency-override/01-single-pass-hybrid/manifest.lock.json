@@ -1,0 +1,68 @@
+{
+  "determinism": {
+    "canonical_sha256": "99acfa87db7931c807cace20392f264c9205692d03b757e16057ea00be4f8dca",
+    "parent_sha256": "99acfa87db7931c807cace20392f264c9205692d03b757e16057ea00be4f8dca",
+    "per_seed_sha256": {
+      "1": "99acfa87db7931c807cace20392f264c9205692d03b757e16057ea00be4f8dca",
+      "2": "99acfa87db7931c807cace20392f264c9205692d03b757e16057ea00be4f8dca",
+      "3": "99acfa87db7931c807cace20392f264c9205692d03b757e16057ea00be4f8dca",
+      "4": "99acfa87db7931c807cace20392f264c9205692d03b757e16057ea00be4f8dca",
+      "5": "99acfa87db7931c807cace20392f264c9205692d03b757e16057ea00be4f8dca",
+      "6": "99acfa87db7931c807cace20392f264c9205692d03b757e16057ea00be4f8dca"
+    },
+    "pythonhashseeds": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "status": "PASS",
+    "unique_sha256_count": 1
+  },
+  "environment": {
+    "git_dirty": false,
+    "git_sha": "untracked-local",
+    "platform": "Linux-6.12.105+-x86_64-with-glibc2.36",
+    "python_version": "3.11.2"
+  },
+  "frozen_utc": "2026-12-14T13:42:23Z",
+  "inputs": [
+    {
+      "bytes": 1369,
+      "path": "inputs/ground_truth.json",
+      "sha256": "8610307d764f128918d97a22b93ed2c7893979e65c257ba77a78f52564daf1c3"
+    },
+    {
+      "bytes": 1405,
+      "path": "inputs/queries.json",
+      "sha256": "b158b9ba1b209bb63e951bb84d8e64d904047514392be55759b134102bb97b1d"
+    }
+  ],
+  "previous_lock_sha256": "a30e6e7d8c3a2ac719bebe2f40af87dea15c7f1bcb5bd72e6e08c32739f9819e",
+  "protocol_lock": {
+    "hashes": {
+      "score_study.py": "e28b2a5c016fee4eb3ca6ce878100c590fddf7df9e8ef611f3deb08179a18224",
+      "study.json": "ba4bc22744b9a47140caa0062ce478f4c0bafe048ea1f7e7acbed938b8154c21"
+    },
+    "locked_git_sha": "untracked-local",
+    "locked_utc": "2026-12-14T13:42:23Z"
+  },
+  "refrozen_utc": "2026-12-14T13:42:23Z",
+  "schema_version": "0.1",
+  "study_id": "multi-agency-override/01",
+  "verified_hashes": {
+    "protocol": {
+      "score_study.py": "e28b2a5c016fee4eb3ca6ce878100c590fddf7df9e8ef611f3deb08179a18224",
+      "study.json": "ba4bc22744b9a47140caa0062ce478f4c0bafe048ea1f7e7acbed938b8154c21"
+    },
+    "raw_outputs": [
+      {
+        "bytes": 14199,
+        "path": "outputs/raw_results.json",
+        "sha256": "5e9f28ac0dc39b1a9cb6e2344b9954ecac7c69dbb9efcc5edf6d4ac2ff3bcdd6"
+      }
+    ]
+  }
+}

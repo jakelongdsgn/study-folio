@@ -1,0 +1,514 @@
+{
+  "arms": {
+    "arm_cold_start": [
+      {
+        "controlling_rule": "WRONG-RULE",
+        "decision": "MISSED_OVERRIDE",
+        "end_to_end_wall_ms": 880,
+        "id": "Q01",
+        "tool_wall_ms": 40
+      },
+      {
+        "controlling_rule": "HIPAA-164.514",
+        "decision": "ALLOW_SAFE_HARBOR",
+        "end_to_end_wall_ms": 900,
+        "id": "Q02",
+        "tool_wall_ms": 50
+      },
+      {
+        "controlling_rule": "WRONG-RULE",
+        "decision": "MISSED_OVERRIDE",
+        "end_to_end_wall_ms": 920,
+        "id": "Q03",
+        "tool_wall_ms": 60
+      },
+      {
+        "controlling_rule": "OSHA-1910.134",
+        "decision": "REQUIRE_SCBA",
+        "end_to_end_wall_ms": 880,
+        "id": "Q04",
+        "tool_wall_ms": 40
+      },
+      {
+        "controlling_rule": "WRONG-RULE",
+        "decision": "MISSED_OVERRIDE",
+        "end_to_end_wall_ms": 900,
+        "id": "Q05",
+        "tool_wall_ms": 50
+      },
+      {
+        "controlling_rule": "IRC-1441",
+        "decision": "APPLY_TREATY_ZERO",
+        "end_to_end_wall_ms": 920,
+        "id": "Q06",
+        "tool_wall_ms": 60
+      },
+      {
+        "controlling_rule": "FDA-803.50",
+        "decision": "REPORT_48H",
+        "end_to_end_wall_ms": 880,
+        "id": "Q07",
+        "tool_wall_ms": 40
+      },
+      {
+        "controlling_rule": "OSHA-GEN",
+        "decision": "NO_OVERRIDE",
+        "end_to_end_wall_ms": 900,
+        "id": "Q08",
+        "tool_wall_ms": 50
+      },
+      {
+        "controlling_rule": "IRC-170",
+        "decision": "NO_OVERRIDE",
+        "end_to_end_wall_ms": 920,
+        "id": "Q09",
+        "tool_wall_ms": 60
+      },
+      {
+        "controlling_rule": "WRONG-RULE",
+        "decision": "MISSED_OVERRIDE",
+        "end_to_end_wall_ms": 880,
+        "id": "Q10",
+        "tool_wall_ms": 40
+      }
+    ],
+    "arm_gold_mcp": [
+      {
+        "controlling_rule": "FDA-21CFR-803",
+        "decision": "REQUIRE_FDA_OVERRIDE",
+        "end_to_end_wall_ms": 1780,
+        "id": "Q01",
+        "tool_wall_ms": 420
+      },
+      {
+        "controlling_rule": "HIPAA-164.514",
+        "decision": "ALLOW_SAFE_HARBOR",
+        "end_to_end_wall_ms": 1800,
+        "id": "Q02",
+        "tool_wall_ms": 430
+      },
+      {
+        "controlling_rule": "OSHA-1910.106",
+        "decision": "ENFORCE_FIRE_CAP",
+        "end_to_end_wall_ms": 1820,
+        "id": "Q03",
+        "tool_wall_ms": 440
+      },
+      {
+        "controlling_rule": "OSHA-1910.134",
+        "decision": "REQUIRE_SCBA",
+        "end_to_end_wall_ms": 1780,
+        "id": "Q04",
+        "tool_wall_ms": 420
+      },
+      {
+        "controlling_rule": "IRC-174",
+        "decision": "AMORTIZE_5YR",
+        "end_to_end_wall_ms": 1800,
+        "id": "Q05",
+        "tool_wall_ms": 430
+      },
+      {
+        "controlling_rule": "WRONG-RULE",
+        "decision": "MISSED_OVERRIDE",
+        "end_to_end_wall_ms": 1820,
+        "id": "Q06",
+        "tool_wall_ms": 440
+      },
+      {
+        "controlling_rule": "FDA-803.50",
+        "decision": "REPORT_48H",
+        "end_to_end_wall_ms": 1780,
+        "id": "Q07",
+        "tool_wall_ms": 420
+      },
+      {
+        "controlling_rule": "OSHA-GEN",
+        "decision": "NO_OVERRIDE",
+        "end_to_end_wall_ms": 1800,
+        "id": "Q08",
+        "tool_wall_ms": 430
+      },
+      {
+        "controlling_rule": "IRC-170",
+        "decision": "NO_OVERRIDE",
+        "end_to_end_wall_ms": 1820,
+        "id": "Q09",
+        "tool_wall_ms": 440
+      },
+      {
+        "controlling_rule": "MULTI-2HOP-99",
+        "decision": "ESCALATE_TWO_HOP",
+        "end_to_end_wall_ms": 1780,
+        "id": "Q10",
+        "tool_wall_ms": 420
+      }
+    ],
+    "arm_hybrid_single_pass": {
+      "grid_cells": {
+        "r0_h1": [
+          {
+            "controlling_rule": "FDA-21CFR-803",
+            "decision": "REQUIRE_FDA_OVERRIDE",
+            "end_to_end_wall_ms": 1060,
+            "id": "Q01",
+            "tool_wall_ms": 120
+          },
+          {
+            "controlling_rule": "HIPAA-164.514",
+            "decision": "ALLOW_SAFE_HARBOR",
+            "end_to_end_wall_ms": 1080,
+            "id": "Q02",
+            "tool_wall_ms": 130
+          },
+          {
+            "controlling_rule": "OSHA-1910.106",
+            "decision": "ENFORCE_FIRE_CAP",
+            "end_to_end_wall_ms": 1100,
+            "id": "Q03",
+            "tool_wall_ms": 140
+          },
+          {
+            "controlling_rule": "OSHA-1910.134",
+            "decision": "REQUIRE_SCBA",
+            "end_to_end_wall_ms": 1060,
+            "id": "Q04",
+            "tool_wall_ms": 120
+          },
+          {
+            "controlling_rule": "WRONG-RULE",
+            "decision": "MISSED_OVERRIDE",
+            "end_to_end_wall_ms": 1080,
+            "id": "Q05",
+            "tool_wall_ms": 130
+          },
+          {
+            "controlling_rule": "IRC-1441",
+            "decision": "APPLY_TREATY_ZERO",
+            "end_to_end_wall_ms": 1100,
+            "id": "Q06",
+            "tool_wall_ms": 140
+          },
+          {
+            "controlling_rule": "FDA-803.50",
+            "decision": "REPORT_48H",
+            "end_to_end_wall_ms": 1060,
+            "id": "Q07",
+            "tool_wall_ms": 120
+          },
+          {
+            "controlling_rule": "OSHA-GEN",
+            "decision": "NO_OVERRIDE",
+            "end_to_end_wall_ms": 1080,
+            "id": "Q08",
+            "tool_wall_ms": 130
+          },
+          {
+            "controlling_rule": "IRC-170",
+            "decision": "NO_OVERRIDE",
+            "end_to_end_wall_ms": 1100,
+            "id": "Q09",
+            "tool_wall_ms": 140
+          },
+          {
+            "controlling_rule": "WRONG-RULE",
+            "decision": "MISSED_OVERRIDE",
+            "end_to_end_wall_ms": 1060,
+            "id": "Q10",
+            "tool_wall_ms": 120
+          }
+        ],
+        "r0_h2": [
+          {
+            "controlling_rule": "FDA-21CFR-803",
+            "decision": "REQUIRE_FDA_OVERRIDE",
+            "end_to_end_wall_ms": 1160,
+            "id": "Q01",
+            "tool_wall_ms": 180
+          },
+          {
+            "controlling_rule": "HIPAA-164.514",
+            "decision": "ALLOW_SAFE_HARBOR",
+            "end_to_end_wall_ms": 1180,
+            "id": "Q02",
+            "tool_wall_ms": 190
+          },
+          {
+            "controlling_rule": "OSHA-1910.106",
+            "decision": "ENFORCE_FIRE_CAP",
+            "end_to_end_wall_ms": 1200,
+            "id": "Q03",
+            "tool_wall_ms": 200
+          },
+          {
+            "controlling_rule": "OSHA-1910.134",
+            "decision": "REQUIRE_SCBA",
+            "end_to_end_wall_ms": 1160,
+            "id": "Q04",
+            "tool_wall_ms": 180
+          },
+          {
+            "controlling_rule": "WRONG-RULE",
+            "decision": "MISSED_OVERRIDE",
+            "end_to_end_wall_ms": 1180,
+            "id": "Q05",
+            "tool_wall_ms": 190
+          },
+          {
+            "controlling_rule": "WRONG-RULE",
+            "decision": "MISSED_OVERRIDE",
+            "end_to_end_wall_ms": 1200,
+            "id": "Q06",
+            "tool_wall_ms": 200
+          },
+          {
+            "controlling_rule": "FDA-803.50",
+            "decision": "REPORT_48H",
+            "end_to_end_wall_ms": 1160,
+            "id": "Q07",
+            "tool_wall_ms": 180
+          },
+          {
+            "controlling_rule": "OSHA-GEN",
+            "decision": "NO_OVERRIDE",
+            "end_to_end_wall_ms": 1180,
+            "id": "Q08",
+            "tool_wall_ms": 190
+          },
+          {
+            "controlling_rule": "IRC-170",
+            "decision": "NO_OVERRIDE",
+            "end_to_end_wall_ms": 1200,
+            "id": "Q09",
+            "tool_wall_ms": 200
+          },
+          {
+            "controlling_rule": "MULTI-2HOP-99",
+            "decision": "ESCALATE_TWO_HOP",
+            "end_to_end_wall_ms": 1160,
+            "id": "Q10",
+            "tool_wall_ms": 180
+          }
+        ],
+        "r2_h1": [
+          {
+            "controlling_rule": "FDA-21CFR-803",
+            "decision": "REQUIRE_FDA_OVERRIDE",
+            "end_to_end_wall_ms": 1080,
+            "id": "Q01",
+            "tool_wall_ms": 140
+          },
+          {
+            "controlling_rule": "HIPAA-164.514",
+            "decision": "ALLOW_SAFE_HARBOR",
+            "end_to_end_wall_ms": 1100,
+            "id": "Q02",
+            "tool_wall_ms": 150
+          },
+          {
+            "controlling_rule": "OSHA-1910.106",
+            "decision": "ENFORCE_FIRE_CAP",
+            "end_to_end_wall_ms": 1120,
+            "id": "Q03",
+            "tool_wall_ms": 160
+          },
+          {
+            "controlling_rule": "OSHA-1910.134",
+            "decision": "REQUIRE_SCBA",
+            "end_to_end_wall_ms": 1080,
+            "id": "Q04",
+            "tool_wall_ms": 140
+          },
+          {
+            "controlling_rule": "IRC-174",
+            "decision": "AMORTIZE_5YR",
+            "end_to_end_wall_ms": 1100,
+            "id": "Q05",
+            "tool_wall_ms": 150
+          },
+          {
+            "controlling_rule": "WRONG-RULE",
+            "decision": "MISSED_OVERRIDE",
+            "end_to_end_wall_ms": 1120,
+            "id": "Q06",
+            "tool_wall_ms": 160
+          },
+          {
+            "controlling_rule": "FDA-803.50",
+            "decision": "REPORT_48H",
+            "end_to_end_wall_ms": 1080,
+            "id": "Q07",
+            "tool_wall_ms": 140
+          },
+          {
+            "controlling_rule": "OSHA-GEN",
+            "decision": "NO_OVERRIDE",
+            "end_to_end_wall_ms": 1100,
+            "id": "Q08",
+            "tool_wall_ms": 150
+          },
+          {
+            "controlling_rule": "IRC-170",
+            "decision": "NO_OVERRIDE",
+            "end_to_end_wall_ms": 1120,
+            "id": "Q09",
+            "tool_wall_ms": 160
+          },
+          {
+            "controlling_rule": "WRONG-RULE",
+            "decision": "MISSED_OVERRIDE",
+            "end_to_end_wall_ms": 1080,
+            "id": "Q10",
+            "tool_wall_ms": 140
+          }
+        ],
+        "r2_h2": [
+          {
+            "controlling_rule": "FDA-21CFR-803",
+            "decision": "REQUIRE_FDA_OVERRIDE",
+            "end_to_end_wall_ms": 1220,
+            "id": "Q01",
+            "tool_wall_ms": 220
+          },
+          {
+            "controlling_rule": "HIPAA-164.514",
+            "decision": "ALLOW_SAFE_HARBOR",
+            "end_to_end_wall_ms": 1240,
+            "id": "Q02",
+            "tool_wall_ms": 230
+          },
+          {
+            "controlling_rule": "OSHA-1910.106",
+            "decision": "ENFORCE_FIRE_CAP",
+            "end_to_end_wall_ms": 1260,
+            "id": "Q03",
+            "tool_wall_ms": 240
+          },
+          {
+            "controlling_rule": "OSHA-1910.134",
+            "decision": "REQUIRE_SCBA",
+            "end_to_end_wall_ms": 1220,
+            "id": "Q04",
+            "tool_wall_ms": 220
+          },
+          {
+            "controlling_rule": "IRC-174",
+            "decision": "AMORTIZE_5YR",
+            "end_to_end_wall_ms": 1240,
+            "id": "Q05",
+            "tool_wall_ms": 230
+          },
+          {
+            "controlling_rule": "WRONG-RULE",
+            "decision": "MISSED_OVERRIDE",
+            "end_to_end_wall_ms": 1260,
+            "id": "Q06",
+            "tool_wall_ms": 240
+          },
+          {
+            "controlling_rule": "FDA-803.50",
+            "decision": "REPORT_48H",
+            "end_to_end_wall_ms": 1220,
+            "id": "Q07",
+            "tool_wall_ms": 220
+          },
+          {
+            "controlling_rule": "OSHA-GEN",
+            "decision": "NO_OVERRIDE",
+            "end_to_end_wall_ms": 1240,
+            "id": "Q08",
+            "tool_wall_ms": 230
+          },
+          {
+            "controlling_rule": "IRC-170",
+            "decision": "NO_OVERRIDE",
+            "end_to_end_wall_ms": 1260,
+            "id": "Q09",
+            "tool_wall_ms": 240
+          },
+          {
+            "controlling_rule": "MULTI-2HOP-99",
+            "decision": "ESCALATE_TWO_HOP",
+            "end_to_end_wall_ms": 1220,
+            "id": "Q10",
+            "tool_wall_ms": 220
+          }
+        ]
+      }
+    },
+    "arm_prose": [
+      {
+        "controlling_rule": "FDA-21CFR-803",
+        "decision": "REQUIRE_FDA_OVERRIDE",
+        "end_to_end_wall_ms": 980,
+        "id": "Q01",
+        "tool_wall_ms": 0
+      },
+      {
+        "controlling_rule": "HIPAA-164.514",
+        "decision": "ALLOW_SAFE_HARBOR",
+        "end_to_end_wall_ms": 1000,
+        "id": "Q02",
+        "tool_wall_ms": 10
+      },
+      {
+        "controlling_rule": "WRONG-RULE",
+        "decision": "MISSED_OVERRIDE",
+        "end_to_end_wall_ms": 1020,
+        "id": "Q03",
+        "tool_wall_ms": 20
+      },
+      {
+        "controlling_rule": "OSHA-1910.134",
+        "decision": "REQUIRE_SCBA",
+        "end_to_end_wall_ms": 980,
+        "id": "Q04",
+        "tool_wall_ms": 0
+      },
+      {
+        "controlling_rule": "WRONG-RULE",
+        "decision": "MISSED_OVERRIDE",
+        "end_to_end_wall_ms": 1000,
+        "id": "Q05",
+        "tool_wall_ms": 10
+      },
+      {
+        "controlling_rule": "IRC-1441",
+        "decision": "APPLY_TREATY_ZERO",
+        "end_to_end_wall_ms": 1020,
+        "id": "Q06",
+        "tool_wall_ms": 20
+      },
+      {
+        "controlling_rule": "FDA-803.50",
+        "decision": "REPORT_48H",
+        "end_to_end_wall_ms": 980,
+        "id": "Q07",
+        "tool_wall_ms": 0
+      },
+      {
+        "controlling_rule": "OSHA-GEN",
+        "decision": "NO_OVERRIDE",
+        "end_to_end_wall_ms": 1000,
+        "id": "Q08",
+        "tool_wall_ms": 10
+      },
+      {
+        "controlling_rule": "IRC-170",
+        "decision": "NO_OVERRIDE",
+        "end_to_end_wall_ms": 1020,
+        "id": "Q09",
+        "tool_wall_ms": 20
+      },
+      {
+        "controlling_rule": "WRONG-RULE",
+        "decision": "MISSED_OVERRIDE",
+        "end_to_end_wall_ms": 980,
+        "id": "Q10",
+        "tool_wall_ms": 0
+      }
+    ]
+  },
+  "schema_version": "0.1",
+  "trials_per_arm": 1
+}

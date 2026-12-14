@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Run unit tests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+
+      - name: Validate SKILL.md frontmatter
+        run: |
+          python3 -c '
+          from pathlib import Path
+          text = Path("SKILL.md").read_text(encoding="utf-8")
+          lines = text.splitlines()
+          assert lines[0] == "---", "SKILL.md must start with ---"
+          end = lines.index("---", 1)
+          fm = "\n".join(lines[1:end])
+          assert "name: study-folio" in fm, "Missing name: study-folio in frontmatter"
+          assert "description:" in fm, "Missing description: in frontmatter"
+          print("SKILL.md frontmatter OK")
+          '
+
+      - name: Verify worked example in isolated temp copy
+        run: |
+          python3 -c '
+          import shutil, subprocess, sys, tempfile
+          from pathlib import Path
+          with tempfile.TemporaryDirectory() as td:
+              dst = Path(td) / "study-folio"
+              shutil.copytree(".", dst, ignore=shutil.ignore_patterns(".git"))
+              subprocess.run(
+                  [sys.executable, str(dst / "scripts/ledger.py"), "verify", str(dst / "_example/multi-agency-override/01-single-pass-hybrid")],
+                  check=True,
+              )
+              subprocess.run(
+                  [sys.executable, str(dst / "scripts/ledger.py"), "index", "--root", str(dst / "_example"), "--out", str(dst / "_example/TOPICS_INDEX.md"), "--verify"],
+                  check=True,
+              )
+          '

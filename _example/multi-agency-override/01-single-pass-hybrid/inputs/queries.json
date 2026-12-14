@@ -1,0 +1,56 @@
+{
+  "queries": [
+    {
+      "corpus": "HIPAA_FDA",
+      "id": "Q01",
+      "prompt": "Clinical device data sharing with FDA safety override."
+    },
+    {
+      "corpus": "HIPAA_FDA",
+      "id": "Q02",
+      "prompt": "De-identified biomarker export under dual IRB rules."
+    },
+    {
+      "corpus": "OSHA",
+      "id": "Q03",
+      "prompt": "Lab solvent storage threshold with fire-code override."
+    },
+    {
+      "corpus": "OSHA",
+      "id": "Q04",
+      "prompt": "Respiratory PPE exemption during negative-pressure maintenance."
+    },
+    {
+      "corpus": "IRS",
+      "id": "Q05",
+      "prompt": "R&D tax credit amortization with state conformity exception."
+    },
+    {
+      "corpus": "IRS",
+      "id": "Q06",
+      "prompt": "Cross-border contractor withholding under treaty clause."
+    },
+    {
+      "corpus": "HIPAA_FDA",
+      "id": "Q07",
+      "prompt": "Emergency telemetry retention with 48-hour reporting cap."
+    },
+    {
+      "corpus": "OSHA",
+      "id": "Q08",
+      "prompt": "Standard office ergonomics check (no override applies)."
+    },
+    {
+      "corpus": "IRS",
+      "id": "Q09",
+      "prompt": "Charitable equipment grant valuation without special override."
+    },
+    {
+      "corpus": "HIPAA_FDA",
+      "id": "Q10",
+      "prompt": "Cross-agency OSHA + IRS + FDA two-hop override chain."
+    }
+  ],
+  "schema_version": "0.1",
+  "total_queries": 10
+}

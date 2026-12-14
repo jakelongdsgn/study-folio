@@ -1,0 +1,20 @@
+{
+  "schema_version": "0.1",
+  "study_id": "<topic-slug>/01",
+  "question": "<single falsifiable research question>",
+  "lineage": {
+    "parent_studies": [],
+    "triggered_by": [],
+    "consumed_artifacts": []
+  },
+  "determinism": {
+    "pythonhashseeds": [1, 2]
+  },
+  "arms": [
+    "arm_baseline",
+    "arm_treatment"
+  ],
+  "gates": {
+    "min_primary_score": 0.8
+  }
+}

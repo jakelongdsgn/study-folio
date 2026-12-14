@@ -1,0 +1,94 @@
+{
+  "arms": {
+    "arm_cold_start": {
+      "all_of_n_accuracy": 0.6,
+      "controlling_rule_f1": 0.6,
+      "median_end_to_end_wall_ms": 900.0,
+      "median_tool_wall_ms": 50.0,
+      "n_items": 10,
+      "negative_control_specificity": 1.0
+    },
+    "arm_gold_mcp": {
+      "all_of_n_accuracy": 0.9,
+      "controlling_rule_f1": 0.9,
+      "median_end_to_end_wall_ms": 1800.0,
+      "median_tool_wall_ms": 430.0,
+      "n_items": 10,
+      "negative_control_specificity": 1.0
+    },
+    "arm_hybrid_single_pass": {
+      "all_of_n_accuracy": 0.9,
+      "best_cell": "r2_h2",
+      "controlling_rule_f1": 0.9,
+      "grid_cells": {
+        "r0_h1": {
+          "all_of_n_accuracy": 0.8,
+          "controlling_rule_f1": 0.8,
+          "median_end_to_end_wall_ms": 1080.0,
+          "median_tool_wall_ms": 130.0,
+          "n_items": 10,
+          "negative_control_specificity": 1.0
+        },
+        "r0_h2": {
+          "all_of_n_accuracy": 0.8,
+          "controlling_rule_f1": 0.8,
+          "median_end_to_end_wall_ms": 1180.0,
+          "median_tool_wall_ms": 190.0,
+          "n_items": 10,
+          "negative_control_specificity": 1.0
+        },
+        "r2_h1": {
+          "all_of_n_accuracy": 0.8,
+          "controlling_rule_f1": 0.8,
+          "median_end_to_end_wall_ms": 1100.0,
+          "median_tool_wall_ms": 150.0,
+          "n_items": 10,
+          "negative_control_specificity": 1.0
+        },
+        "r2_h2": {
+          "all_of_n_accuracy": 0.9,
+          "controlling_rule_f1": 0.9,
+          "median_end_to_end_wall_ms": 1240.0,
+          "median_tool_wall_ms": 230.0,
+          "n_items": 10,
+          "negative_control_specificity": 1.0
+        }
+      },
+      "median_end_to_end_wall_ms": 1240.0,
+      "median_tool_wall_ms": 230.0,
+      "n_items": 10,
+      "negative_control_specificity": 1.0
+    },
+    "arm_prose": {
+      "all_of_n_accuracy": 0.7,
+      "controlling_rule_f1": 0.7,
+      "median_end_to_end_wall_ms": 1000.0,
+      "median_tool_wall_ms": 10.0,
+      "n_items": 10,
+      "negative_control_specificity": 1.0
+    }
+  },
+  "derived_metrics": {
+    "hybrid_best_acc": 0.9,
+    "hybrid_best_negative_control_specificity": 1.0,
+    "hybrid_gain_vs_prose": 0.2,
+    "hybrid_gap_vs_gold_mcp": 0.0,
+    "hybrid_latency_ratio": 1.24
+  },
+  "gates": {
+    "max_gap_vs_gold_mcp_pass": true,
+    "max_latency_ratio_opt_in_pass": true,
+    "max_latency_ratio_promote_pass": false,
+    "min_all_of_n_accuracy_pass": true,
+    "min_gain_vs_prose_pass": true,
+    "min_negative_control_specificity_pass": true,
+    "opt_in_pass": true,
+    "overall_pass": false
+  },
+  "query_count": 10,
+  "schema_version": "0.1",
+  "study_id": "multi-agency-override/01",
+  "trials_per_arm": 1,
+  "triggered_branch": "branch_close_opt_in",
+  "verdict": "PARTIAL"
+}

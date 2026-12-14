@@ -1,0 +1,55 @@
+{
+  "ground_truth": {
+    "Q01": {
+      "controlling_rule": "FDA-21CFR-803",
+      "decision": "REQUIRE_FDA_OVERRIDE",
+      "is_negative_control": false
+    },
+    "Q02": {
+      "controlling_rule": "HIPAA-164.514",
+      "decision": "ALLOW_SAFE_HARBOR",
+      "is_negative_control": false
+    },
+    "Q03": {
+      "controlling_rule": "OSHA-1910.106",
+      "decision": "ENFORCE_FIRE_CAP",
+      "is_negative_control": false
+    },
+    "Q04": {
+      "controlling_rule": "OSHA-1910.134",
+      "decision": "REQUIRE_SCBA",
+      "is_negative_control": false
+    },
+    "Q05": {
+      "controlling_rule": "IRC-174",
+      "decision": "AMORTIZE_5YR",
+      "is_negative_control": false
+    },
+    "Q06": {
+      "controlling_rule": "IRC-1441",
+      "decision": "APPLY_TREATY_ZERO",
+      "is_negative_control": false
+    },
+    "Q07": {
+      "controlling_rule": "FDA-803.50",
+      "decision": "REPORT_48H",
+      "is_negative_control": false
+    },
+    "Q08": {
+      "controlling_rule": "OSHA-GEN",
+      "decision": "NO_OVERRIDE",
+      "is_negative_control": true
+    },
+    "Q09": {
+      "controlling_rule": "IRC-170",
+      "decision": "NO_OVERRIDE",
+      "is_negative_control": true
+    },
+    "Q10": {
+      "controlling_rule": "MULTI-2HOP-99",
+      "decision": "ESCALATE_TWO_HOP",
+      "is_negative_control": false
+    }
+  },
+  "schema_version": "0.1"
+}

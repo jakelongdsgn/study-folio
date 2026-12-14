@@ -1,0 +1,7 @@
+{
+  "schema_version": "0.1",
+  "topic": "<topic-slug>",
+  "status": "ACTIVE",
+  "track": "<track>",
+  "promoted_artifacts": []
+}
