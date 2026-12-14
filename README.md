@@ -1,6 +1,6 @@
 # study-folio
 
-A pure-stdlib experiment ledger and verifier (`scripts/ledger.py`) for AI-accelerated research repositories.
+A pure-stdlib experiment ledger and verifier (`skills/study-folio/scripts/ledger.py`) for AI-accelerated research repositories.
 
 ## Core principle
 
@@ -38,9 +38,21 @@ Run rapid search and iterative tuning in `scratch/` or an external runner. Promo
 
 Python 3.10+ (pure stdlib; zero external dependencies).
 
-## Install as an Agent Skill
+## Installation
 
-Clone or copy this repository into your agent's skills directory (for example `.agents/skills/study-folio/` for a workspace, or `~/.gemini/config/skills/study-folio/` / `~/.claude/skills/study-folio/` globally).
+### Option 1: Antigravity Plugin (full bundle)
+
+Clone or copy this repository into `~/.gemini/config/plugins/study-folio/` (global) or `.agents/plugins/study-folio/` (workspace), or install via `agy plugin install`.
+
+Installing as a plugin enables:
+- The self-contained `study-folio` skill (`skills/study-folio/`)
+- A `PreToolUse` edit-guard hook (`hooks.json` + `hooks/guard_ledger.py`) that blocks hand-edits to `outputs/score.json`, `outputs/RESULTS.md`, `manifest.lock.json`, `TOPICS_INDEX.md`, and `LINEAGE.md` and prompts (`force_ask`) before modifying frozen `inputs/`, post-freeze `protocol_lock` files, verified `outputs/raw_*.json`, or running `freeze --force` / mutating shell commands on ledger files *(note: this is a workflow guardrail, not an OS-level security sandbox)*
+- Always-on ledger rules (`rules/AGENTS.md`)
+- An independent, strictly read-only `study-auditor` subagent (`agents/study-auditor.md`, `tools: [read_file]`)
+
+### Option 2: Standalone Agent Skill (cross-agent portable)
+
+Install only the self-contained `skills/study-folio/` folder (e.g., via `npx skills add jakelongdsgn/study-folio`, or copy `skills/study-folio/` into `.agents/skills/study-folio/`, `~/.gemini/config/skills/study-folio/`, or `~/.claude/skills/study-folio/`).
 
 ## Quickstart
 
@@ -49,24 +61,24 @@ From the repository root:
 1. Verify the worked example:
 
 ```sh
-python3 scripts/ledger.py verify _example/multi-agency-override/01-single-pass-hybrid
+python3 skills/study-folio/scripts/ledger.py verify skills/study-folio/_example/multi-agency-override/01-single-pass-hybrid
 ```
 
 2. Run the unit test suite:
 
 ```sh
-python3 -m unittest discover -s scripts -v
+python3 -m unittest discover -s tests -v
 ```
 
 ## Where to go next
 
-* `references/GUIDE.md`: Practical guide, human reading map, `outputs/raw_results.json` shape, and the 5-question design wizard.
+* `skills/study-folio/references/GUIDE.md`: Practical guide, human reading map, `outputs/raw_results.json` shape, and the 5-question design wizard.
 
-* `references/SPEC.md`: Folder layout, strict schemas, CLI commands (`init`, `freeze`, `verify`, `index`), and failure modes.
+* `skills/study-folio/references/SPEC.md`: Folder layout, strict schemas, CLI commands (`init`, `freeze`, `verify`, `index`), and failure modes.
 
-* `_example/multi-agency-override/`: Complete, verified topic and study (`01-single-pass-hybrid/`).
+* `skills/study-folio/_example/multi-agency-override/`: Complete, verified topic and study (`01-single-pass-hybrid/`).
 
-* `_template/`: Starter files used by `scripts/ledger.py init` (with an embedded standalone fallback inside `scripts/ledger.py`).
+* `skills/study-folio/_template/`: Starter files used by `ledger.py init` (with an embedded standalone fallback inside `skills/study-folio/scripts/ledger.py`).
 
 ## License
 

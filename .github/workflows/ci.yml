@@ -5,11 +5,38 @@ on:
   pull_request:
 
 jobs:
-  test:
+  lint:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ruff and mypy
+        run: python -m pip install --upgrade ruff mypy
+
+      - name: Run ruff
+        run: ruff check hooks/ skills/study-folio/scripts/ tests/
+
+      - name: Run mypy
+        run: mypy hooks/guard_ledger.py skills/study-folio/scripts/ledger.py tests/test_ledger.py tests/test_guard_ledger.py
+
+  test:
+    runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        python-version: ["3.10", "3.12"]
+        include:
+          - os: ubuntu-latest
+            python-version: "3.10"
+          - os: ubuntu-latest
+            python-version: "3.12"
+          - os: macos-latest
+            python-version: "3.12"
+          - os: windows-latest
+            python-version: "3.12"
 
     steps:
       - uses: actions/checkout@v4
@@ -20,36 +47,109 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Run unit tests
-        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
 
-      - name: Validate SKILL.md frontmatter
+      - name: Validate plugin, skill, hooks, agent, and rules
+        shell: bash
         run: |
-          python3 -c '
+          python - <<'PY'
+          import json
+          import re
+          import subprocess
+          import sys
+          import tempfile
           from pathlib import Path
-          text = Path("SKILL.md").read_text(encoding="utf-8")
-          lines = text.splitlines()
-          assert lines[0] == "---", "SKILL.md must start with ---"
-          end = lines.index("---", 1)
-          fm = "\n".join(lines[1:end])
-          assert "name: study-folio" in fm, "Missing name: study-folio in frontmatter"
-          assert "description:" in fm, "Missing description: in frontmatter"
-          print("SKILL.md frontmatter OK")
-          '
+
+          sys.path.insert(0, "skills/study-folio/scripts")
+          import ledger
+
+          # 1. Single source of truth for SKILL.md
+          assert not Path("SKILL.md").exists(), "Root SKILL.md should not exist; use skills/study-folio/SKILL.md"
+          skill_lines = Path("skills/study-folio/SKILL.md").read_text(encoding="utf-8").splitlines()
+          assert skill_lines[0] == "---", "skills/study-folio/SKILL.md must start with ---"
+          end = skill_lines.index("---", 1)
+          fm = "\n".join(skill_lines[1:end])
+          assert "name: study-folio" in fm, "Missing name: study-folio in SKILL.md frontmatter"
+          assert "description:" in fm, "Missing description: in SKILL.md frontmatter"
+          assert "license: MIT" in fm, "Missing license: MIT in SKILL.md frontmatter"
+          expected_ver_line = f'version: "{ledger.__version__}"'
+          assert expected_ver_line in fm, f"SKILL.md metadata.{expected_ver_line} mismatch"
+
+          # 2. Strict plugin.json validation
+          allowed_plugin_keys = {
+              "name", "displayName", "version", "description", "author",
+              "homepage", "repository", "logo", "suggestedPrompts", "disabled",
+          }
+          plugin = json.loads(Path("plugin.json").read_text(encoding="utf-8"))
+          unknown = set(plugin.keys()) - allowed_plugin_keys
+          assert not unknown, f"Unsupported plugin.json keys: {sorted(unknown)}"
+          assert plugin.get("name") == "study-folio"
+          p_ver = plugin.get("version")
+          assert p_ver == ledger.__version__, f"plugin.json version {p_ver} != {ledger.__version__}"
+          prompts = plugin.get("suggestedPrompts", [])
+          assert isinstance(prompts, list) and len(prompts) <= 3, "suggestedPrompts must have <= 3 items"
+          logo_path = plugin["logo"]
+          assert Path(logo_path).is_file(), f"Missing logo: {logo_path}"
+
+          # 3. hooks.json schema, matcher regex, and live command execution
+          hooks = json.loads(Path("hooks.json").read_text(encoding="utf-8"))
+          assert isinstance(hooks, dict) and hooks, "hooks.json must be a non-empty object"
+          pre_groups = hooks["study-folio-ledger-guard"]["PreToolUse"]
+          assert isinstance(pre_groups, list) and pre_groups
+          for grp in pre_groups:
+              re.compile(grp["matcher"])
+              for handler in grp["hooks"]:
+                  cmd = handler["command"]
+                  with tempfile.TemporaryDirectory() as td:
+                      study = Path(td) / "t" / "01-s"
+                      (study / "outputs").mkdir(parents=True)
+                      (study / "study.json").write_text('{"schema_version": "0.1"}', encoding="utf-8")
+                      payload = json.dumps({
+                          "cwd": str(study),
+                          "toolCall": {"name": "write_file", "args": {"Path": "outputs/score.json"}},
+                      })
+                      proc = subprocess.run(cmd, shell=True, input=payload, capture_output=True, text=True, check=True)
+                      out = json.loads(proc.stdout)
+                      assert out.get("decision") == "deny", f"Unexpected hook decision: {out}"
+
+          # 4. agents/study-auditor.md frontmatter
+          auditor_lines = Path("agents/study-auditor.md").read_text(encoding="utf-8").splitlines()
+          assert auditor_lines[0] == "---", "agents/study-auditor.md must start with ---"
+          a_end = auditor_lines.index("---", 1)
+          a_fm = "\n".join(auditor_lines[1:a_end])
+          for required in ("name: study-auditor", "description:", "subagent: true", "mainAgent: false", "tools: [read_file]"):
+              assert required in a_fm, f"Missing {required!r} in agents/study-auditor.md"
+          assert "license:" not in a_fm, "Remove unsupported license key from agents/study-auditor.md"
+
+          # 5. rules/AGENTS.md plain markdown + size cap
+          rules_bytes = Path("rules/AGENTS.md").read_bytes()
+          assert not rules_bytes.startswith(b"---"), "rules/AGENTS.md must not have YAML frontmatter"
+          assert len(rules_bytes) <= 24000, f"rules/AGENTS.md exceeds 24,000 bytes ({len(rules_bytes)})"
+
+          print("Plugin, skill, hooks, agent, and rules validation OK")
+          PY
 
       - name: Verify worked example in isolated temp copy
+        shell: bash
         run: |
-          python3 -c '
-          import shutil, subprocess, sys, tempfile
+          python - <<'PY'
+          import shutil
+          import subprocess
+          import sys
+          import tempfile
           from pathlib import Path
+
           with tempfile.TemporaryDirectory() as td:
               dst = Path(td) / "study-folio"
               shutil.copytree(".", dst, ignore=shutil.ignore_patterns(".git"))
+              ex_dir = dst / "skills" / "study-folio" / "_example"
+              ledger_py = dst / "skills" / "study-folio" / "scripts" / "ledger.py"
               subprocess.run(
-                  [sys.executable, str(dst / "scripts/ledger.py"), "verify", str(dst / "_example/multi-agency-override/01-single-pass-hybrid")],
+                  [sys.executable, str(ledger_py), "verify", str(ex_dir / "multi-agency-override" / "01-single-pass-hybrid")],
                   check=True,
               )
               subprocess.run(
-                  [sys.executable, str(dst / "scripts/ledger.py"), "index", "--root", str(dst / "_example"), "--out", str(dst / "_example/TOPICS_INDEX.md"), "--verify"],
+                  [sys.executable, str(ledger_py), "index", "--root", str(ex_dir), "--out", str(ex_dir / "TOPICS_INDEX.md"), "--verify"],
                   check=True,
               )
-          '
+          PY

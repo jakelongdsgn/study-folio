@@ -17,6 +17,7 @@ This worked example illustrates the `study-folio` standard with 10 synthetic reg
 Run your external model runner against `inputs/queries.json` and save per-query outputs to `outputs/raw_results.json`.
 
 ## How to run `verify`
+From the `skills/study-folio/` directory:
 ```sh
 python3 scripts/ledger.py verify _example/multi-agency-override/01-single-pass-hybrid
 ```

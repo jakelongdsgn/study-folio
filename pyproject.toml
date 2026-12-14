@@ -1,0 +1,15 @@
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+exclude = [
+  "skills/study-folio/_example",
+  "skills/study-folio/_template",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I", "UP"]
+
+[tool.mypy]
+python_version = "3.10"
+warn_unused_ignores = true
+no_implicit_optional = true

@@ -26,22 +26,23 @@ Commands:
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass, field
 import datetime as dt
 import hashlib
 import heapq
 import json
 import os
-from pathlib import Path
 import platform
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
-from typing import Any, Literal, Sequence
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal, TypeGuard
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 SCHEMA_VERSION = "0.1"
 VALID_VERDICTS: frozenset[str] = frozenset({"PASS", "FAIL", "PARTIAL", "FALSIFIED", "INCONCLUSIVE"})
 RESERVED_TOPIC_SLUGS: frozenset[str] = frozenset({"scratch", "_standards", "_template", "_example"})
@@ -265,7 +266,7 @@ if __name__ == "__main__":
 # ---------------------------------------------------------------------------
 
 
-def is_strict_int(val: Any) -> bool:
+def is_strict_int(val: Any) -> TypeGuard[int]:
     """Return True if val is an int and not a bool."""
     return isinstance(val, int) and not isinstance(val, bool)
 
@@ -487,6 +488,13 @@ def relative_hint_path(path: Path) -> Path:
         return resolved.relative_to(Path.cwd().resolve())
     except ValueError:
         return resolved
+
+
+def ledger_cli_hint() -> str:
+    """Return the invoked ledger.py path (quoted if needed) for Next: hints."""
+    raw = sys.argv[0] if sys.argv and sys.argv[0] else ""
+    path_str = raw if (raw and Path(raw).name == "ledger.py") else str(relative_hint_path(Path(__file__)))
+    return f'"{path_str}"' if " " in path_str else path_str
 
 
 # ---------------------------------------------------------------------------
@@ -821,6 +829,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     else:
         atomic_write_text(scorer_dest, STARTER_SCORER_TEMPLATE)
 
+    cli_hint = ledger_cli_hint()
     atomic_write_text(
         study_dir / "STUDY.md",
         f"# Study narrative: {study_id}\n\n"
@@ -831,8 +840,9 @@ def cmd_init(args: argparse.Namespace) -> int:
         "## How to run\n"
         "Document the command or local `run_study.py` used to produce `outputs/raw_results.json`.\n\n"
         "## How to run `verify`\n"
-        f"Run `python3 scripts/ledger.py verify {study_dir}`. "
-        "Machine-verified metrics, gate outcomes, pinned hashes, and logged protocol deviations live in `outputs/RESULTS.md`.\n",
+        f"Run `python3 {cli_hint} verify {study_dir}`. "
+        "Machine-verified metrics, gate outcomes, pinned hashes, and logged protocol deviations "
+        "live in `outputs/RESULTS.md`.\n",
     )
 
     print(
@@ -841,7 +851,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     )
     print(
         f"Next: add any inputs/ files and edit study.json gates if needed, "
-        f"then run: python3 scripts/ledger.py freeze {study_dir}"
+        f"then run: python3 {cli_hint} freeze {study_dir}"
     )
     return 0
 
@@ -981,7 +991,7 @@ def cmd_freeze(args: argparse.Namespace) -> int:
     )
     print(
         f"Next: run your experiment (write outputs/raw_*.json), "
-        f"then run: python3 scripts/ledger.py verify {args.study_dir}"
+        f"then run: python3 {ledger_cli_hint()} verify {args.study_dir}"
     )
     return 0
 
@@ -1406,7 +1416,8 @@ def verify_study_files(study_dir: Path, study: dict[str, Any], lock: dict[str, A
         consumed_sha = entry.get("sha256", "")
         if local_path not in pinned_by_path:
             errors.append(
-                f"lineage.consumed_artifacts[{idx}] local_path '{local_path}' is not pinned in manifest.lock.json['inputs']"
+                f"lineage.consumed_artifacts[{idx}] local_path '{local_path}' "
+                "is not pinned in manifest.lock.json['inputs']"
             )
         else:
             art_sha = str(pinned_by_path[local_path].get("sha256", ""))
@@ -1529,8 +1540,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
         locked_sha = lock.get("environment", {}).get("git_sha")
         locked_dirty = bool(lock.get("environment", {}).get("git_dirty", False))
         if not git_info.ok or locked_sha == "untracked-local":
+            detail = git_info.error or "untracked-local"
             sys.stderr.write(
-                f"ERROR: --strict-git rejected verify because git metadata is unavailable ({git_info.error or 'untracked-local'})\n"
+                f"ERROR: --strict-git rejected verify because git metadata is unavailable ({detail})\n"
             )
             return 1
         if git_info.dirty or locked_dirty:
@@ -1642,7 +1654,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
     out_hint = root_hint / "TOPICS_INDEX.md"
     print(
         f"Next: review {args.study_dir / 'outputs' / 'RESULTS.md'}, then update index: "
-        f"python3 scripts/ledger.py index --root {root_hint} --out {out_hint} --verify"
+        f"python3 {ledger_cli_hint()} index --root {root_hint} --out {out_hint} --verify"
     )
     return 0
 
@@ -2305,20 +2317,41 @@ def build_parser() -> argparse.ArgumentParser:
     p_init = sub.add_parser("init", help="Scaffold a new topic (if needed) and study directory with starter files.")
     p_init.add_argument("topic_slug", help="Topic folder slug (e.g., checkout-ab).")
     p_init.add_argument("study_dir_name", help="Study folder name starting with digits (e.g., 01-button-color).")
-    p_init.add_argument("--root", type=Path, default=Path("."), help="Experiments root directory (default: current directory).")
+    p_init.add_argument(
+        "--root",
+        type=Path,
+        default=Path("."),
+        help="Experiments root directory (default: current directory).",
+    )
     p_init.add_argument("--question", required=True, help="Single falsifiable research question.")
     p_init.add_argument("--arms", default="arm_baseline,arm_treatment", help="Comma-separated arm names.")
-    p_init.add_argument("--parent", action="append", default=[], help="Optional parent study ID (e.g., topic/01). Repeatable.")
-    p_init.add_argument("--track", default="eval", help="Topic track tag when creating a new topic.json (default: eval).")
+    p_init.add_argument(
+        "--parent",
+        action="append",
+        default=[],
+        help="Optional parent study ID (e.g., topic/01). Repeatable.",
+    )
+    p_init.add_argument(
+        "--track",
+        default="eval",
+        help="Topic track tag when creating a new topic.json (default: eval).",
+    )
     p_init.set_defaults(func=cmd_init)
 
     p_freeze = sub.add_parser("freeze", help="Hash inputs/, study.json, and score_study.py into manifest.lock.json.")
     p_freeze.add_argument("study_dir", type=Path, help="Path to study directory.")
     p_freeze.add_argument("--strict-git", action="store_true", help="Fail if git working tree is dirty or unavailable.")
-    p_freeze.add_argument("--force", action="store_true", help="Allow overwriting an existing manifest.lock.json or post-result freeze.")
+    p_freeze.add_argument(
+        "--force",
+        action="store_true",
+        help="Allow overwriting an existing manifest.lock.json or post-result freeze.",
+    )
     p_freeze.set_defaults(func=cmd_freeze)
 
-    p_verify = sub.add_parser("verify", help="Verify hashes, protocol_lock, /tmp isolation, determinism, and render RESULTS.md.")
+    p_verify = sub.add_parser(
+        "verify",
+        help="Verify hashes, protocol_lock, /tmp isolation, determinism, and render RESULTS.md.",
+    )
     p_verify.add_argument("study_dir", type=Path, help="Path to study directory.")
     p_verify.add_argument("--strict-git", action="store_true", help="Fail if git working tree is dirty or unavailable.")
     p_verify.add_argument(
@@ -2332,7 +2365,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_index = sub.add_parser("index", help="Build TOPICS_INDEX.md and verify cross-study portfolio lineage.")
     p_index.add_argument("--root", required=True, type=Path, help="Experiments root directory.")
     p_index.add_argument("--out", type=Path, help="Output path for TOPICS_INDEX.md.")
-    p_index.add_argument("--verify", action="store_true", help="Verify lockfiles, verdicts, cross-study SHA-256s, and lineage cycles.")
+    p_index.add_argument(
+        "--verify",
+        action="store_true",
+        help="Verify lockfiles, verdicts, cross-study SHA-256s, and lineage cycles.",
+    )
     p_index.add_argument("--emit-topic-lineage", action="store_true", help="Emit 1-hop <topic>/LINEAGE.md files.")
     p_index.set_defaults(func=cmd_index)
 

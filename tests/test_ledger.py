@@ -1,28 +1,25 @@
 #!/usr/bin/env python3
-"""Comprehensive pure-stdlib unittest suite for scripts/ledger.py.
+"""Comprehensive pure-stdlib unittest suite for skills/study-folio/scripts/ledger.py.
 
 Run via:
-  python3 -m unittest test_ledger.py -v
-  python3 test_ledger.py
+  python3 -m unittest discover -s tests -v
 """
 
 from __future__ import annotations
 
 import contextlib
 import io
-import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from typing import Any
 
-# Allow importing ledger.py from the same directory as this test file
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+# Allow importing ledger.py from skills/study-folio/scripts/
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "skills" / "study-folio" / "scripts"))
 import ledger  # noqa: E402
-
 
 SIMPLE_SCORER = '''#!/usr/bin/env python3
 from __future__ import annotations
@@ -144,7 +141,7 @@ class TestUnitPrimitives(unittest.TestCase):
             ledger.canonical_json_bytes({"x": float("nan")})
 
     def test_validate_study_schema_seeds_and_booleans(self) -> None:
-        base = {
+        base: dict[str, Any] = {
             "schema_version": "0.1",
             "study_id": "topic/01",
             "question": "Q?",
@@ -306,7 +303,10 @@ class TestEndToEndWorkflow(unittest.TestCase):
             outside.mkdir()
             (outside / "secret.txt").write_text("mutable", encoding="utf-8")
             study_dir = make_study(root)
-            os.symlink(outside, study_dir / "inputs" / "linked")
+            try:
+                os.symlink(outside, study_dir / "inputs" / "linked")
+            except OSError:
+                self.skipTest("symlinks unavailable on this platform")
 
             code, _, err = run_cli(["freeze", str(study_dir)])
             self.assertEqual(code, 1)
@@ -338,7 +338,12 @@ if memo.exists():
 else:
     val = hash("nondeterministic_key")
     memo.write_text(json.dumps({"val": val}))
-payload = {"schema_version": "0.1", "study_id": "demo-topic/01", "arms": {"arm_a": {"v": val}, "arm_b": {"v": val}}, "verdict": "PASS"}
+payload = {
+    "schema_version": "0.1",
+    "study_id": "demo-topic/01",
+    "arms": {"arm_a": {"v": val}, "arm_b": {"v": val}},
+    "verdict": "PASS",
+}
 (sdir / "outputs" / "score.json").write_text(json.dumps(payload, sort_keys=True))
 '''
         with tempfile.TemporaryDirectory() as td:
@@ -356,7 +361,8 @@ from pathlib import Path
 p = argparse.ArgumentParser()
 p.add_argument("--study-dir", required=True, type=Path)
 sdir = p.parse_args().study_dir.resolve()
-(sdir / "outputs" / "score.json").write_text(json.dumps({"schema_version": "0.1", "study_id": "demo-topic/01", "verdict": "PASS"}))
+payload = {"schema_version": "0.1", "study_id": "demo-topic/01", "verdict": "PASS"}
+(sdir / "outputs" / "score.json").write_text(json.dumps(payload))
 '''
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -373,7 +379,13 @@ from pathlib import Path
 p = argparse.ArgumentParser()
 p.add_argument("--study-dir", required=True, type=Path)
 sdir = p.parse_args().study_dir.resolve()
-payload = {"schema_version": "0.1", "study_id": "demo-topic/02", "arms": {"arm_a": {"s": 1.0}, "arm_b": {"s": 0.5}}, "metrics": {"note": "caf\\u00e9"}, "verdict": "PASS"}
+payload = {
+    "schema_version": "0.1",
+    "study_id": "demo-topic/02",
+    "arms": {"arm_a": {"s": 1.0}, "arm_b": {"s": 0.5}},
+    "metrics": {"note": "caf\\u00e9"},
+    "verdict": "PASS",
+}
 (sdir / "outputs" / "score.json").write_text(json.dumps(payload, sort_keys=True))
 '''
             study_dir2 = make_study(
@@ -407,7 +419,12 @@ p.add_argument("--study-dir", required=True)
 p.parse_args()
 time.sleep(5)
 '''
-            study_dir2 = make_study(root, folder="02-slow", scorer_code=slow_scorer, extra_study={"study_id": "demo-topic/02"})
+            study_dir2 = make_study(
+                root,
+                folder="02-slow",
+                scorer_code=slow_scorer,
+                extra_study={"study_id": "demo-topic/02"},
+            )
             self.assertEqual(run_cli(["freeze", str(study_dir2)])[0], 0)
             code, _, err = run_cli(["verify", str(study_dir2), "--timeout", "1"])
             self.assertEqual(code, 1)
@@ -426,7 +443,12 @@ time.sleep(5)
             subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=root, check=True)
             subprocess.run(["git", "config", "user.name", "Test"], cwd=root, check=True)
             subprocess.run(["git", "add", "."], cwd=root, check=True)
-            subprocess.run(["git", "-c", "commit.gpgsign=false", "commit", "-m", "init"], cwd=root, check=True, capture_output=True)
+            subprocess.run(
+                ["git", "-c", "commit.gpgsign=false", "commit", "-m", "init"],
+                cwd=root,
+                check=True,
+                capture_output=True,
+            )
 
             code, _, err = run_cli(["freeze", str(study_dir), "--strict-git"])
             self.assertEqual(code, 0, err)
@@ -512,12 +534,16 @@ time.sleep(5)
                 ledger.canonical_json_bytes({"schema_version": "0.1", "study_id": "alpha/01", "verdict": "PASS"})
             )
             (s1 / "outputs" / "score.json").unlink()
-            os.symlink(forged, s1 / "outputs" / "score.json")
-            code, _, err = run_cli(["index", "--root", str(root), "--verify"])
-            self.assertEqual(code, 1)
-            self.assertIn("Symlinked JSON", err)
+            try:
+                os.symlink(forged, s1 / "outputs" / "score.json")
+            except OSError:
+                pass
+            else:
+                code, _, err = run_cli(["index", "--root", str(root), "--verify"])
+                self.assertEqual(code, 1)
+                self.assertIn("Symlinked JSON", err)
+                (s1 / "outputs" / "score.json").unlink()
 
-            (s1 / "outputs" / "score.json").unlink()
             self.assertEqual(run_cli(["verify", str(s1)])[0], 0)
             up_sha = ledger.sha256_file(s1 / "outputs" / "score.json")
             s2 = make_study(root, topic="beta", folder="01-down")

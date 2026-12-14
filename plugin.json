@@ -1,0 +1,18 @@
+{
+  "name": "study-folio",
+  "displayName": "Study Folio",
+  "version": "0.2.0",
+  "description": "Design, freeze, verify, and audit reproducible experiments with deterministic scoring, edit-guard hooks, and an independent study auditor.",
+  "author": {
+    "name": "Jake Long",
+    "url": "https://github.com/jakelongdsgn"
+  },
+  "homepage": "https://github.com/jakelongdsgn/study-folio",
+  "repository": "https://github.com/jakelongdsgn/study-folio",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Design a new frozen study with clear arms, inputs, and pass/fail gates",
+    "Verify all canonical studies and rebuild TOPICS_INDEX.md",
+    "Audit my latest study outputs, raw records, and protocol deviations"
+  ]
+}

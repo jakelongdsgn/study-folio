@@ -8,7 +8,7 @@ description: >-
   update a TOPICS_INDEX.md experiment portfolio.
 license: MIT
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
 ---
 
 # study-folio
@@ -43,7 +43,7 @@ Before creating canonical study files or running `freeze`, confirm five short qu
 
 ### 3. Run the strict CLI workflow
 
-`scripts/ledger.py` lives inside this skill's directory. When running from another repository, invoke it via `python3 <skill-dir>/scripts/ledger.py ...` (it resolves `_template/` relative to `ledger.py` automatically).
+`scripts/ledger.py`, `references/SPEC.md`, `references/GUIDE.md`, `_template/`, and `_example/` all live inside this skill directory (`skills/study-folio/` when installed as a plugin, or `<skill-dir>/` when installed standalone). When running from another repository, invoke `python3 <skill-dir>/scripts/ledger.py ...` (it resolves `_template/` relative to `ledger.py` automatically).
 
 Follow the `Next:` hints printed by `scripts/ledger.py` at each step:
 
@@ -72,7 +72,7 @@ Follow the `Next:` hints printed by `scripts/ledger.py` at each step:
 
 ## Rules & Guardrails
 
-* **Never hand-edit `outputs/score.json`, `outputs/RESULTS.md`, or `TOPICS_INDEX.md`:** `ledger.py` overwrites them from verified JSON outputs.
+* **Never hand-edit `outputs/score.json`, `outputs/RESULTS.md`, `manifest.lock.json`, `TOPICS_INDEX.md`, or `LINEAGE.md`:** `ledger.py` generates and overwrites them from verified JSON outputs.
 * **Keep `score_study.py` pure stdlib and self-contained:** `verify` copies only `<study-dir>` into `/tmp`, so imports from parent folders or hardcoded absolute paths (`/tmp/`, `/home/`, `/Users/`, `/working_dir/`) will fail.
 * **Do not silently edit locked files after `freeze`:** If you must modify `study.json`, `score_study.py`, `run_study.py`, or local `*.py` helper modules after results exist, log the reason in `study.json["deviations"]` so it appears under `## Protocol Deviations`.
 * **Do not leave unverified studies in canonical folders:** `index --verify` checks that every canonical study has a valid `outputs/score.json`.
