@@ -61,16 +61,16 @@ class TestPrecommitWrapper(unittest.TestCase):
             self.assertEqual(rc, 0, out_buf.getvalue())
             self.assertIn("VERIFY PASS", out_buf.getvalue())
 
-            # 2. Tampering study.json causes verify failure
+            # 2. Tampering study.json causes verify failure (preserve raw LF bytes on restore)
             sj = verified_study / "study.json"
-            original_sj = sj.read_text(encoding="utf-8")
-            sj.write_text(original_sj.replace("1.15", "1.30"), encoding="utf-8")
+            original_sj_bytes = sj.read_bytes()
+            sj.write_bytes(original_sj_bytes.replace(b"1.15", b"1.30"))
             err_buf = io.StringIO()
             with contextlib.redirect_stderr(err_buf):
                 rc_tamper = precommit.main(["verify", str(verified_study / "study.json")])
             self.assertEqual(rc_tamper, 1)
             self.assertIn("protocol_lock violation", err_buf.getvalue())
-            sj.write_text(original_sj, encoding="utf-8")
+            sj.write_bytes(original_sj_bytes)
 
             # 3. Verified study with deleted outputs/raw_results.json still runs verify and fails
             raw_file = verified_study / "outputs" / "raw_results.json"

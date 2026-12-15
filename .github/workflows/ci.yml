@@ -27,6 +27,7 @@ jobs:
   test:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
@@ -132,7 +133,7 @@ jobs:
                       out = json.loads(proc.stdout)
                       assert out.get("decision") == "deny", f"Unexpected Antigravity hook decision: {out}"
 
-          posix_sh = (shutil.which("sh") or shutil.which("bash")) if sys.platform == "win32" else None
+          posix_sh = shutil.which("sh") or shutil.which("bash") or "/bin/sh"
           plugin_root_posix = Path(".").resolve().as_posix()
 
           claude_hooks = json.loads(Path("hooks/hooks.json").read_text(encoding="utf-8"))
@@ -154,7 +155,7 @@ jobs:
                           "tool_input": {"file_path": "outputs/score.json"},
                       })
                       proc = subprocess.run(
-                          cmd, shell=True, executable=posix_sh, env=env, input=payload, capture_output=True, text=True, check=True
+                          [posix_sh, "-c", cmd], env=env, input=payload, capture_output=True, text=True, check=True
                       )
                       out = json.loads(proc.stdout)
                       assert out["hookSpecificOutput"]["permissionDecision"] == "deny", f"Unexpected Claude hook: {out}"
@@ -176,7 +177,7 @@ jobs:
                           "tool_input": {"command": "*** Update File: outputs/score.json\n@@ -1 +1 @@\n-{}\n+{}\n"},
                       })
                       proc = subprocess.run(
-                          cmd, shell=True, executable=posix_sh, input=payload, capture_output=True, text=True, check=True
+                          [posix_sh, "-c", cmd], input=payload, capture_output=True, text=True, check=True
                       )
                       out = json.loads(proc.stdout)
                       assert out["hookSpecificOutput"]["permissionDecision"] == "deny", f"Unexpected Codex hook: {out}"

@@ -275,10 +275,9 @@ class TestGuardLedgerCLI(unittest.TestCase):
         )
         return proc.returncode, proc.stdout, proc.stderr
 
-    def _posix_shell_exec(self) -> str | None:
-        if sys.platform == "win32":
-            return shutil.which("sh") or shutil.which("bash")
-        return None
+    def _posix_shell_exec(self) -> str:
+        sh_exe = shutil.which("sh") or shutil.which("bash") or "/bin/sh"
+        return sh_exe
 
     def _run_claude_hook_cmd(
         self, stdin_text: str, extra_env: dict[str, str] | None = None
@@ -292,9 +291,7 @@ class TestGuardLedgerCLI(unittest.TestCase):
         cmd = hooks_cfg["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
         cmd = cmd.replace("${CLAUDE_PLUGIN_ROOT}", REPO_ROOT.as_posix())
         proc = subprocess.run(
-            cmd,
-            shell=True,
-            executable=self._posix_shell_exec(),
+            [self._posix_shell_exec(), "-c", cmd],
             cwd=REPO_ROOT,
             input=stdin_text,
             env=env,
@@ -314,9 +311,7 @@ class TestGuardLedgerCLI(unittest.TestCase):
         hooks_cfg = json.loads((REPO_ROOT / ".codex" / "hooks.json").read_text(encoding="utf-8"))
         cmd = hooks_cfg["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
         proc = subprocess.run(
-            cmd,
-            shell=True,
-            executable=self._posix_shell_exec(),
+            [self._posix_shell_exec(), "-c", cmd],
             cwd=REPO_ROOT,
             input=stdin_text,
             env=env,
