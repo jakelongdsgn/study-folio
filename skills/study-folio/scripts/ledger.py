@@ -44,7 +44,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, TypeGuard
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 SCHEMA_VERSION = "0.1"
 VALID_VERDICTS: frozenset[str] = frozenset({"PASS", "FAIL", "PARTIAL", "FALSIFIED", "INCONCLUSIVE"})
 RESERVED_TOPIC_SLUGS: frozenset[str] = frozenset({"scratch", "_standards", "_template", "_example"})

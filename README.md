@@ -189,7 +189,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: jakelongdsgn/study-folio@v0.3.0
+      - uses: jakelongdsgn/study-folio@v0.3.1
         with:
           root: experiments
 ```
@@ -201,7 +201,7 @@ Add to `.pre-commit-config.yaml` using [.pre-commit-hooks.yaml](https://github.c
 ```yaml
 repos:
   - repo: https://github.com/jakelongdsgn/study-folio
-    rev: v0.3.0
+    rev: v0.3.1
     hooks:
       - id: study-folio-verify
       - id: study-folio-index-verify
