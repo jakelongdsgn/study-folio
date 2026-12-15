@@ -576,5 +576,78 @@ time.sleep(5)
             self.assertEqual(code, 1)
             self.assertIn("helpers/override.py", err)
 
+    def test_starter_template_parity_and_cli_cmd_hint(self) -> None:
+        template_path = (
+            Path(__file__).resolve().parent.parent
+            / "skills"
+            / "study-folio"
+            / "_template"
+            / "01-study-slug"
+            / "score_study.py"
+        )
+        self.assertEqual(ledger.STARTER_SCORER_TEMPLATE, template_path.read_text(encoding="utf-8"))
+
+        old_argv0 = sys.argv[0]
+        old_pkg = ledger.__package__
+        try:
+            for fake_argv0 in ("study-folio", "/usr/bin/STUDY-FOLIO.EXE", "study-folio-precommit"):
+                sys.argv[0] = fake_argv0
+                self.assertEqual(ledger.ledger_cli_cmd(), "study-folio")
+            sys.argv[0] = "/tmp/site-packages/study_folio/__main__.py"
+            ledger.__package__ = "study_folio"
+            self.assertEqual(ledger.ledger_cli_cmd(), "study-folio")
+        finally:
+            sys.argv[0] = old_argv0
+            ledger.__package__ = old_pkg
+
+    def test_verify_check_is_read_only_and_catches_tampering(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            study = make_study(root, topic="alpha", folder="01-check")
+            self.assertEqual(run_cli(["freeze", str(study)])[0], 0)
+            (study / "outputs" / "raw_results.json").write_bytes(
+                ledger.canonical_json_bytes({"arms": {"arm_a": [0.1], "arm_b": [0.2]}})
+            )
+            self.assertEqual(run_cli(["verify", str(study)])[0], 0)
+
+            score_path = study / "outputs" / "score.json"
+            results_path = study / "outputs" / "RESULTS.md"
+            lock_path = study / "manifest.lock.json"
+            orig_score = score_path.read_bytes()
+            orig_results = results_path.read_bytes()
+            orig_lock = lock_path.read_bytes()
+
+            code, out, err = run_cli(["verify", str(study), "--check"])
+            self.assertEqual(code, 0, err)
+            self.assertIn("VERIFY CHECK PASS", out)
+            self.assertEqual(score_path.read_bytes(), orig_score)
+            self.assertEqual(results_path.read_bytes(), orig_results)
+            self.assertEqual(lock_path.read_bytes(), orig_lock)
+
+            # Tamper score.json -> --check must fail and NOT overwrite tampered file
+            fake_score = b'{"verdict": "PASS"}\n'
+            score_path.write_bytes(fake_score)
+            code, _, err = run_cli(["verify", str(study), "--check"])
+            self.assertEqual(code, 1)
+            self.assertIn("outputs/score.json", err)
+            self.assertEqual(score_path.read_bytes(), fake_score)
+            score_path.write_bytes(orig_score)
+
+            # Tamper RESULTS.md -> --check must fail and NOT overwrite
+            fake_results = b"# Fake PASS\n"
+            results_path.write_bytes(fake_results)
+            code, _, err = run_cli(["verify", str(study), "--check"])
+            self.assertEqual(code, 1)
+            self.assertIn("outputs/RESULTS.md", err)
+            self.assertEqual(results_path.read_bytes(), fake_results)
+            results_path.write_bytes(orig_results)
+
+            # Delete RESULTS.md -> --check must fail and NOT recreate it
+            results_path.unlink()
+            code, _, err = run_cli(["verify", str(study), "--check"])
+            self.assertEqual(code, 1)
+            self.assertIn("outputs/RESULTS.md", err)
+            self.assertFalse(results_path.exists())
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -210,24 +211,34 @@ class TestGuardLedgerUnit(unittest.TestCase):
             self.assertEqual(guard_ledger.evaluate_path(other / "outputs" / "score.json"), {})
 
     def test_run_command_guard_rules(self) -> None:
-        risky = (
-            "python3 ledger.py freeze topic/01 --force",
-            "python3 skills/study-folio/scripts/ledger.py --force freeze topic/01",
-            "python3 ledger.py freeze \\\n  topic/01 \\\n  --force",
+        deny_cmds = (
             "echo '{}' > outputs/score.json",
             "cd outputs && echo '{}' > score.json",
             "cat foo >> outputs/RESULTS.md",
             "rm manifest.lock.json",
             "sed -i 's/FAIL/PASS/' outputs/RESULTS.md",
+            "python3 -c \"open('outputs/score.json', 'w').write('{}')\"",
+            "python3.12 -c \"open('outputs/score.json', 'w').write('{}')\"",
+            "python3 -u -c \"open('outputs/score.json', 'w').write('{}')\"",
+            "python3 - <<'EOF'\nopen('outputs/score.json', 'w').write('{}')\nEOF",
+            "python3 <<'EOF'\nopen('outputs/score.json', 'w').write('{}')\nEOF",
+        )
+        for cmd in deny_cmds:
+            self.assertEqual(guard_ledger.evaluate_command(cmd).get("decision"), "deny", cmd)
+
+        ask_cmds = (
+            "python3 ledger.py freeze topic/01 --force",
+            "python3 skills/study-folio/scripts/ledger.py --force freeze topic/01",
+            "python3 ledger.py freeze \\\n  topic/01 \\\n  --force",
+            "python3 -m study_folio freeze topic/01 --force",
+            "study-folio freeze topic/01 --force",
             "sed -i 's/0.8/0.1/' study.json",
             "echo '{}' > inputs/queries.json",
             "echo '{}' > score_study.py",
             "echo '{}' > outputs/raw_results.json",
-            "python3 -c \"open('outputs/score.json', 'w').write('{}')\"",
-            "python3.12 -c \"open('outputs/score.json', 'w').write('{}')\"",
-            "python3 - <<'EOF'\nopen('outputs/score.json', 'w').write('{}')\nEOF",
+            "python3 <<'EOF'\nopen('study.json', 'w').write('{}')\nEOF",
         )
-        for cmd in risky:
+        for cmd in ask_cmds:
             self.assertEqual(guard_ledger.evaluate_command(cmd).get("decision"), "force_ask", cmd)
 
         safe = (
@@ -255,6 +266,57 @@ class TestGuardLedgerCLI(unittest.TestCase):
         proc = subprocess.run(
             cmd,
             shell=True,
+            cwd=REPO_ROOT,
+            input=stdin_text,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return proc.returncode, proc.stdout, proc.stderr
+
+    def _posix_shell_exec(self) -> str | None:
+        if sys.platform == "win32":
+            return shutil.which("sh") or shutil.which("bash")
+        return None
+
+    def _run_claude_hook_cmd(
+        self, stdin_text: str, extra_env: dict[str, str] | None = None
+    ) -> tuple[int, str, str]:
+        env = os.environ.copy()
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env["CLAUDE_PLUGIN_ROOT"] = REPO_ROOT.as_posix()
+        if extra_env:
+            env.update(extra_env)
+        hooks_cfg = json.loads((REPO_ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+        cmd = hooks_cfg["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        cmd = cmd.replace("${CLAUDE_PLUGIN_ROOT}", REPO_ROOT.as_posix())
+        proc = subprocess.run(
+            cmd,
+            shell=True,
+            executable=self._posix_shell_exec(),
+            cwd=REPO_ROOT,
+            input=stdin_text,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return proc.returncode, proc.stdout, proc.stderr
+
+    def _run_codex_hook_cmd(
+        self, stdin_text: str, extra_env: dict[str, str] | None = None
+    ) -> tuple[int, str, str]:
+        env = os.environ.copy()
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        if extra_env:
+            env.update(extra_env)
+        hooks_cfg = json.loads((REPO_ROOT / ".codex" / "hooks.json").read_text(encoding="utf-8"))
+        cmd = hooks_cfg["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        proc = subprocess.run(
+            cmd,
+            shell=True,
+            executable=self._posix_shell_exec(),
             cwd=REPO_ROOT,
             input=stdin_text,
             env=env,
@@ -349,7 +411,7 @@ class TestGuardLedgerCLI(unittest.TestCase):
                 self.assertEqual(code, 0, err)
                 self.assertEqual(json.loads(out).get("decision"), "force_ask")
 
-    def test_subprocess_tool_name_dispatch_and_fail_open(self) -> None:
+    def test_subprocess_tool_name_dispatch_and_empty_args(self) -> None:
         # run_command evaluates command even if stray Path arg is present
         p_cmd = {
             "toolCall": {
@@ -374,10 +436,264 @@ class TestGuardLedgerCLI(unittest.TestCase):
             self.assertEqual(code, 0, err)
             self.assertEqual(json.loads(out), {})
 
-        for bad_in in ("", "{not-json", json.dumps({"toolCall": {"name": "write_file", "args": {}}}) ):
-            code, out, err = self._run_hook_direct(bad_in)
-            self.assertEqual(code, 0)
+        # Recognized payloads with empty args allow cleanly
+        for empty_args in (
+            {"toolCall": {"name": "write_file", "args": {}}},
+            {"tool_name": "Write", "tool_input": {}},
+        ):
+            code, out, err = self._run_hook_direct(json.dumps(empty_args))
+            self.assertEqual(code, 0, err)
             self.assertEqual(err, "")
+            self.assertEqual(json.loads(out), {})
+
+    def test_subprocess_refuses_silent_fail_open_on_bad_or_unknown_payloads(self) -> None:
+        bad_payloads = (
+            "",
+            "   \n",
+            "{not-json",
+            "[1]",
+            json.dumps({"tool": "Write", "params": {"path": "outputs/score.json"}}),
+        )
+        for bad_in in bad_payloads:
+            code, out, err = self._run_hook_direct(bad_in)
+            self.assertEqual(code, 2, f"Expected exit 2 for {bad_in!r}, got {code}")
+            self.assertEqual(out, "")
+            self.assertTrue(err.strip(), f"Expected stderr diagnostic for {bad_in!r}")
+
+            c_code, c_out, c_err = self._run_claude_hook_cmd(bad_in)
+            self.assertEqual(c_code, 2, f"Claude hook must exit 2 on {bad_in!r}, got {c_code}")
+            self.assertEqual(c_out, "")
+            self.assertTrue(c_err.strip())
+
+            x_code, x_out, x_err = self._run_codex_hook_cmd(bad_in)
+            self.assertEqual(x_code, 2, f"Codex hook must exit 2 on {bad_in!r}, got {x_code}")
+            self.assertEqual(x_out, "")
+            self.assertTrue(x_err.strip())
+
+            # Antigravity hooks.json returns exit 0 with force_ask (never silent {})
+            a_code, a_out, a_err = self._run_hook_cmd(bad_in)
+            self.assertEqual(a_code, 0, a_err)
+            self.assertTrue(a_err.strip())
+            self.assertEqual(json.loads(a_out).get("decision"), "force_ask")
+
+        # Verify exit code 2 is preserved even when `python` is absent from PATH (only `python3` + `sh`)
+        if os.name == "posix":
+            py3 = shutil.which("python3")
+            sh_bin = shutil.which("sh")
+            if py3 and sh_bin:
+                with tempfile.TemporaryDirectory() as td:
+                    bin_dir = Path(td) / "bin"
+                    bin_dir.mkdir()
+                    os.symlink(py3, bin_dir / "python3")
+                    os.symlink(sh_bin, bin_dir / "sh")
+                    no_python_env = {"PATH": str(bin_dir)}
+                    c_code, c_out, c_err = self._run_claude_hook_cmd('{"unknown": 1}', extra_env=no_python_env)
+                    self.assertEqual(c_code, 2, f"Expected exit 2 without python on PATH, got {c_code}: {c_err}")
+                    self.assertEqual(c_out, "")
+                    x_code, x_out, x_err = self._run_codex_hook_cmd('{"unknown": 1}', extra_env=no_python_env)
+                    self.assertEqual(x_code, 2, f"Expected exit 2 without python on PATH, got {x_code}: {x_err}")
+                    self.assertEqual(x_out, "")
+
+    def test_claude_code_hooks_json_write_edit_multiedit_and_bash(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            study = Path(td) / "topic-a" / "01-baseline"
+            (study / "inputs").mkdir(parents=True)
+            _write_study(
+                study,
+                study_json={"schema_version": "0.1", "study_id": "topic-a/01"},
+                lock_json={"schema_version": "0.1", "protocol_lock": {"hashes": {"study.json": "abc"}}},
+            )
+
+            # Write to outputs/score.json -> hookSpecificOutput permissionDecision=deny
+            p_write = {
+                "cwd": str(study),
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Write",
+                "tool_input": {"file_path": "outputs/score.json"},
+            }
+            code, out, err = self._run_claude_hook_cmd(json.dumps(p_write))
+            self.assertEqual(code, 0, err)
+            parsed = json.loads(out)["hookSpecificOutput"]
+            self.assertEqual(parsed["hookEventName"], "PreToolUse")
+            self.assertEqual(parsed["permissionDecision"], "deny")
+            self.assertIn("auto-generated", parsed["permissionDecisionReason"])
+
+            # Edit on frozen inputs/ -> permissionDecision=ask
+            p_edit = {
+                "cwd": str(study),
+                "tool_name": "Edit",
+                "tool_input": {"file_path": "inputs/queries.json"},
+            }
+            code, out, err = self._run_claude_hook_cmd(json.dumps(p_edit))
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "ask")
+
+            # MultiEdit with edits list -> catches protected path
+            p_multi = {
+                "cwd": str(study),
+                "tool_name": "MultiEdit",
+                "tool_input": {
+                    "edits": [
+                        {"file_path": "STUDY.md"},
+                        {"file_path": "manifest.lock.json"},
+                    ]
+                },
+            }
+            code, out, err = self._run_claude_hook_cmd(json.dumps(p_multi))
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+            # Non-study file -> {}
+            p_safe = {
+                "cwd": td,
+                "tool_name": "Write",
+                "tool_input": {"file_path": "notes.md"},
+            }
+            code, out, err = self._run_claude_hook_cmd(json.dumps(p_safe))
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out), {})
+
+            # Claude Bash: study-folio freeze --force -> ask; uvx study-folio verify -> {}
+            p_force = {
+                "cwd": td,
+                "tool_name": "Bash",
+                "tool_input": {"command": "study-folio freeze topic-a/01-baseline --force"},
+            }
+            code, out, err = self._run_claude_hook_cmd(json.dumps(p_force))
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "ask")
+
+            p_verify = {
+                "cwd": td,
+                "tool_name": "Bash",
+                "tool_input": {"command": "uvx study-folio verify topic-a/01-baseline"},
+            }
+            code, out, err = self._run_claude_hook_cmd(json.dumps(p_verify))
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out), {})
+
+    def test_codex_cli_hooks_json_apply_patch_and_bash(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            study = Path(td) / "topic-a" / "01-baseline"
+            (study / "inputs").mkdir(parents=True)
+            _write_study(
+                study,
+                study_json={"schema_version": "0.1", "study_id": "topic-a/01"},
+                lock_json={"schema_version": "0.1", "protocol_lock": {"hashes": {"study.json": "abc"}}},
+            )
+
+            # Multi-file apply_patch touching notes.md + outputs/score.json -> deny
+            p_deny = {
+                "cwd": str(study),
+                "hook_event_name": "PreToolUse",
+                "tool_name": "apply_patch",
+                "tool_input": {
+                    "command": (
+                        "*** Update File: notes.md\n@@ -1 +1 @@\n-a\n+b\n"
+                        "*** Update File: outputs/score.json\n@@ -1 +1 @@\n-{}\n+{}\n"
+                    )
+                },
+            }
+            code, out, err = self._run_codex_hook_cmd(json.dumps(p_deny))
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+            # Add File in frozen inputs/ -> Codex maps force_ask to deny
+            p_add_input = {
+                "cwd": str(study),
+                "tool_name": "apply_patch",
+                "tool_input": {"command": "*** Add File: inputs/new.json\n+{}\n"},
+            }
+            code, out, err = self._run_codex_hook_cmd(json.dumps(p_add_input))
+            self.assertEqual(code, 0, err)
+            parsed_add = json.loads(out)["hookSpecificOutput"]
+            self.assertEqual(parsed_add["permissionDecision"], "deny")
+            self.assertIn("does not support 'ask'", parsed_add["permissionDecisionReason"])
+
+            # Codex Bash freeze --force -> deny
+            p_bash_force = {
+                "cwd": td,
+                "tool_name": "Bash",
+                "tool_input": {"command": "python3 -m study_folio freeze topic-a/01-baseline --force"},
+            }
+            code, out, err = self._run_codex_hook_cmd(json.dumps(p_bash_force))
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+            # Quoted unified diff path with spaces -> deny
+            spaced_study = Path(td) / "my study" / "01-baseline"
+            _write_study(spaced_study, study_json={"schema_version": "0.1", "study_id": "my-study/01"})
+            p_quoted_diff = {
+                "cwd": td,
+                "tool_name": "apply_patch",
+                "tool_input": {
+                    "command": (
+                        '--- "a/my study/01-baseline/outputs/score.json"\n'
+                        '+++ "b/my study/01-baseline/outputs/score.json"\n'
+                        "@@ -1 +1 @@\n-{}\n+{}\n"
+                    )
+                },
+            }
+            code, out, err = self._run_codex_hook_cmd(json.dumps(p_quoted_diff))
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+            # Unified diff containing Codex header text in another hunk still inspects unified diff headers -> deny
+            p_shadow = {
+                "cwd": str(study),
+                "tool_name": "apply_patch",
+                "tool_input": {
+                    "command": (
+                        "--- a/STUDY.md\n+++ b/STUDY.md\n@@ -1 +1 @@\n+*** Update File: notes.md\n"
+                        "--- a/outputs/score.json\n+++ b/outputs/score.json\n@@ -1 +1 @@\n-{}\n+{}\n"
+                    )
+                },
+            }
+            code, out, err = self._run_codex_hook_cmd(json.dumps(p_shadow))
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+            # Unrecognized non-empty apply_patch tool_input schema fails closed (exit 2)
+            p_bad_patch = {
+                "cwd": str(study),
+                "tool_name": "apply_patch",
+                "tool_input": {"patchText": "*** Update File: outputs/score.json\n"},
+            }
+            code, out, err = self._run_codex_hook_cmd(json.dumps(p_bad_patch))
+            self.assertEqual(code, 2)
+            self.assertEqual(out, "")
+            self.assertIn("apply_patch", err)
+
+            # Multi-path-key tool_input inspects all matching keys (not just the first)
+            p_multi_key = {
+                "cwd": str(study),
+                "tool_name": "Write",
+                "tool_input": {"path": "STUDY.md", "file_path": "outputs/score.json"},
+            }
+            code, out, err = self._run_claude_hook_cmd(json.dumps(p_multi_key))
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+            # Move to manifest.lock.json -> deny
+            p_move = {
+                "cwd": str(study),
+                "tool_name": "apply_patch",
+                "tool_input": {
+                    "command": "*** Update File: STUDY.md\n*** Move to: manifest.lock.json\n@@ -1 +1 @@\n-a\n+b\n"
+                },
+            }
+            code, out, err = self._run_codex_hook_cmd(json.dumps(p_move))
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+            # Safe patch -> {}
+            p_safe = {
+                "cwd": str(study),
+                "tool_name": "apply_patch",
+                "tool_input": {"command": "*** Update File: STUDY.md\n@@ -1 +1 @@\n-a\n+b\n"},
+            }
+            code, out, err = self._run_codex_hook_cmd(json.dumps(p_safe))
+            self.assertEqual(code, 0, err)
             self.assertEqual(json.loads(out), {})
 
 

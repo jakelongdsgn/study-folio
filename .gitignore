@@ -19,3 +19,8 @@ Thumbs.db
 # Scratch and temporary files
 scratch/
 *.tmp
+
+# Packaging and build artifacts
+build/
+dist/
+*.egg-info/

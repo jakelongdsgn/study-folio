@@ -22,7 +22,7 @@ jobs:
         run: ruff check hooks/ skills/study-folio/scripts/ tests/
 
       - name: Run mypy
-        run: mypy hooks/guard_ledger.py skills/study-folio/scripts/ledger.py tests/test_ledger.py tests/test_guard_ledger.py
+        run: mypy hooks/guard_ledger.py skills/study-folio/scripts/ledger.py skills/study-folio/scripts/precommit.py tests/test_ledger.py tests/test_guard_ledger.py tests/test_precommit.py
 
   test:
     runs-on: ${{ matrix.os }}
@@ -49,12 +49,14 @@ jobs:
       - name: Run unit tests
         run: python -m unittest discover -s tests -p 'test_*.py' -v
 
-      - name: Validate plugin, skill, hooks, agent, and rules
+      - name: Validate plugin, skill, hooks, agent, rules, and packaging
         shell: bash
         run: |
           python - <<'PY'
           import json
+          import os
           import re
+          import shutil
           import subprocess
           import sys
           import tempfile
@@ -63,7 +65,7 @@ jobs:
           sys.path.insert(0, "skills/study-folio/scripts")
           import ledger
 
-          # 1. Single source of truth for SKILL.md
+          # 1. Single source of truth for SKILL.md and version parity across 5 files
           assert not Path("SKILL.md").exists(), "Root SKILL.md should not exist; use skills/study-folio/SKILL.md"
           skill_lines = Path("skills/study-folio/SKILL.md").read_text(encoding="utf-8").splitlines()
           assert skill_lines[0] == "---", "skills/study-folio/SKILL.md must start with ---"
@@ -75,7 +77,17 @@ jobs:
           expected_ver_line = f'version: "{ledger.__version__}"'
           assert expected_ver_line in fm, f"SKILL.md metadata.{expected_ver_line} mismatch"
 
-          # 2. Strict plugin.json validation
+          pyproject_text = Path("pyproject.toml").read_text(encoding="utf-8")
+          if sys.version_info >= (3, 11):
+              import tomllib
+              pyproject_ver = tomllib.loads(pyproject_text)["project"]["version"]
+          else:
+              m = re.search(r'(?m)^version\s*=\s*"([^"]+)"', pyproject_text)
+              assert m is not None, "Missing version in pyproject.toml"
+              pyproject_ver = m.group(1)
+          assert pyproject_ver == ledger.__version__, f"pyproject.toml version {pyproject_ver} != {ledger.__version__}"
+
+          # 2. Strict plugin.json validation (Antigravity) & .claude-plugin/plugin.json
           allowed_plugin_keys = {
               "name", "displayName", "version", "description", "author",
               "homepage", "repository", "logo", "suggestedPrompts", "disabled",
@@ -91,7 +103,15 @@ jobs:
           logo_path = plugin["logo"]
           assert Path(logo_path).is_file(), f"Missing logo: {logo_path}"
 
-          # 3. hooks.json schema, matcher regex, and live command execution
+          claude_plugin = json.loads(Path(".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+          for req in ("name", "version", "description", "license"):
+              assert claude_plugin.get(req), f"Missing {req!r} in .claude-plugin/plugin.json"
+          assert claude_plugin["name"] == "study-folio"
+          assert claude_plugin["version"] == ledger.__version__, (
+              f".claude-plugin/plugin.json version {claude_plugin['version']} != {ledger.__version__}"
+          )
+
+          # 3. hooks.json (Antigravity), hooks/hooks.json (Claude Code), and .codex/hooks.json (Codex CLI)
           hooks = json.loads(Path("hooks.json").read_text(encoding="utf-8"))
           assert isinstance(hooks, dict) and hooks, "hooks.json must be a non-empty object"
           pre_groups = hooks["study-folio-ledger-guard"]["PreToolUse"]
@@ -110,7 +130,56 @@ jobs:
                       })
                       proc = subprocess.run(cmd, shell=True, input=payload, capture_output=True, text=True, check=True)
                       out = json.loads(proc.stdout)
-                      assert out.get("decision") == "deny", f"Unexpected hook decision: {out}"
+                      assert out.get("decision") == "deny", f"Unexpected Antigravity hook decision: {out}"
+
+          posix_sh = (shutil.which("sh") or shutil.which("bash")) if sys.platform == "win32" else None
+          plugin_root_posix = Path(".").resolve().as_posix()
+
+          claude_hooks = json.loads(Path("hooks/hooks.json").read_text(encoding="utf-8"))
+          claude_pre = claude_hooks["hooks"]["PreToolUse"]
+          assert isinstance(claude_pre, list) and claude_pre
+          for grp in claude_pre:
+              re.compile(grp["matcher"])
+              for handler in grp["hooks"]:
+                  cmd = handler["command"].replace("${CLAUDE_PLUGIN_ROOT}", plugin_root_posix)
+                  env = os.environ.copy()
+                  env["CLAUDE_PLUGIN_ROOT"] = plugin_root_posix
+                  with tempfile.TemporaryDirectory() as td:
+                      study = Path(td) / "t" / "01-s"
+                      (study / "outputs").mkdir(parents=True)
+                      (study / "study.json").write_text('{"schema_version": "0.1"}', encoding="utf-8")
+                      payload = json.dumps({
+                          "cwd": str(study),
+                          "tool_name": "Write",
+                          "tool_input": {"file_path": "outputs/score.json"},
+                      })
+                      proc = subprocess.run(
+                          cmd, shell=True, executable=posix_sh, env=env, input=payload, capture_output=True, text=True, check=True
+                      )
+                      out = json.loads(proc.stdout)
+                      assert out["hookSpecificOutput"]["permissionDecision"] == "deny", f"Unexpected Claude hook: {out}"
+
+          codex_hooks = json.loads(Path(".codex/hooks.json").read_text(encoding="utf-8"))
+          codex_pre = codex_hooks["hooks"]["PreToolUse"]
+          assert isinstance(codex_pre, list) and codex_pre
+          for grp in codex_pre:
+              re.compile(grp["matcher"])
+              for handler in grp["hooks"]:
+                  cmd = handler["command"]
+                  with tempfile.TemporaryDirectory() as td:
+                      study = Path(td) / "t" / "01-s"
+                      (study / "outputs").mkdir(parents=True)
+                      (study / "study.json").write_text('{"schema_version": "0.1"}', encoding="utf-8")
+                      payload = json.dumps({
+                          "cwd": str(study),
+                          "tool_name": "apply_patch",
+                          "tool_input": {"command": "*** Update File: outputs/score.json\n@@ -1 +1 @@\n-{}\n+{}\n"},
+                      })
+                      proc = subprocess.run(
+                          cmd, shell=True, executable=posix_sh, input=payload, capture_output=True, text=True, check=True
+                      )
+                      out = json.loads(proc.stdout)
+                      assert out["hookSpecificOutput"]["permissionDecision"] == "deny", f"Unexpected Codex hook: {out}"
 
           # 4. agents/study-auditor.md frontmatter
           auditor_lines = Path("agents/study-auditor.md").read_text(encoding="utf-8").splitlines()
@@ -126,10 +195,18 @@ jobs:
           assert not rules_bytes.startswith(b"---"), "rules/AGENTS.md must not have YAML frontmatter"
           assert len(rules_bytes) <= 24000, f"rules/AGENTS.md exceeds 24,000 bytes ({len(rules_bytes)})"
 
-          print("Plugin, skill, hooks, agent, and rules validation OK")
+          # 6. .pre-commit-hooks.yaml and action.yml checks
+          precommit_yaml = Path(".pre-commit-hooks.yaml").read_text(encoding="utf-8")
+          for hook_id in ("study-folio-verify", "study-folio-index-verify"):
+              assert f"id: {hook_id}" in precommit_yaml, f"Missing {hook_id} in .pre-commit-hooks.yaml"
+          assert "verify --check" in precommit_yaml, "study-folio-verify must run in --check mode"
+          action_yaml = Path("action.yml").read_text(encoding="utf-8")
+          assert "using: composite" in action_yaml, "action.yml must declare using: composite"
+
+          print("Plugin, skill, hooks, agent, rules, and packaging validation OK")
           PY
 
-      - name: Verify worked example in isolated temp copy
+      - name: Test package build and console scripts
         shell: bash
         run: |
           python - <<'PY'
@@ -137,19 +214,103 @@ jobs:
           import subprocess
           import sys
           import tempfile
+          import venv
           from pathlib import Path
 
+          sys.path.insert(0, "skills/study-folio/scripts")
+          import ledger
+
           with tempfile.TemporaryDirectory() as td:
-              dst = Path(td) / "study-folio"
-              shutil.copytree(".", dst, ignore=shutil.ignore_patterns(".git"))
-              ex_dir = dst / "skills" / "study-folio" / "_example"
-              ledger_py = dst / "skills" / "study-folio" / "scripts" / "ledger.py"
+              td_path = Path(td)
+              venv_dir = td_path / "venv"
+              venv.create(venv_dir, with_pip=True)
+              bin_dir = venv_dir / ("Scripts" if sys.platform == "win32" else "bin")
+              py_exe = bin_dir / ("python.exe" if sys.platform == "win32" else "python")
+              sf_exe = bin_dir / ("study-folio.exe" if sys.platform == "win32" else "study-folio")
+              sf_pre_exe = bin_dir / ("study-folio-precommit.exe" if sys.platform == "win32" else "study-folio-precommit")
+
+              subprocess.run([str(py_exe), "-m", "pip", "install", "--no-deps", "."], check=True)
+
+              expected_ver = f"study-folio {ledger.__version__}"
+              for cmd in ([str(sf_exe), "--version"], [str(py_exe), "-m", "study_folio", "--version"]):
+                  out = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.strip()
+                  assert out.startswith(expected_ver), f"Unexpected version output: {out!r}"
+
+              smoke_root = td_path / "smoke"
               subprocess.run(
-                  [sys.executable, str(ledger_py), "verify", str(ex_dir / "multi-agency-override" / "01-single-pass-hybrid")],
+                  [str(sf_exe), "init", "my-topic", "01-smoke", "--question", "Smoke?", "--root", str(smoke_root)],
+                  check=True,
+              )
+              study_md = (smoke_root / "my-topic" / "01-smoke" / "STUDY.md").read_text(encoding="utf-8")
+              assert "Run `study-folio verify " in study_md, f"Unexpected STUDY.md hint: {study_md!r}"
+
+              ex_copy = td_path / "example"
+              shutil.copytree("skills/study-folio/_example", ex_copy)
+              subprocess.run(
+                  [str(sf_exe), "verify", "--check", str(ex_copy / "multi-agency-override" / "01-single-pass-hybrid")],
                   check=True,
               )
               subprocess.run(
-                  [sys.executable, str(ledger_py), "index", "--root", str(ex_dir), "--out", str(ex_dir / "TOPICS_INDEX.md"), "--verify"],
+                  [str(sf_pre_exe), "verify", "--check", "--all", "--root", str(ex_copy)],
+                  check=True,
+              )
+              subprocess.run(
+                  [str(sf_pre_exe), "index", "--root", str(ex_copy)],
                   check=True,
               )
           PY
+
+      - name: Prepare isolated copy of worked example for composite action
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os
+          import shutil
+          from pathlib import Path
+
+          dst = Path(os.environ["RUNNER_TEMP"]) / "action-example"
+          if dst.exists():
+              shutil.rmtree(dst)
+          shutil.copytree("skills/study-folio/_example", dst)
+          PY
+
+      - name: Verify worked example via composite GitHub Action
+        uses: ./
+        with:
+          root: ${{ runner.temp }}/action-example
+          verify-studies: "true"
+          verify-index: "true"
+          python-version: ""
+
+      - name: Tamper action-example output for negative CI test
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          study = Path(os.environ["RUNNER_TEMP"]) / "action-example" / "multi-agency-override" / "01-single-pass-hybrid"
+          score_path = study / "outputs" / "score.json"
+          doc = json.loads(score_path.read_text(encoding="utf-8"))
+          doc["verdict"] = "PASS"
+          score_path.write_text(json.dumps(doc), encoding="utf-8")
+          (study / "outputs" / "RESULTS.md").write_text("# Fake PASS report\n", encoding="utf-8")
+          PY
+
+      - name: Confirm composite action rejects tampered outputs
+        id: tamper_check
+        uses: ./
+        continue-on-error: true
+        with:
+          root: ${{ runner.temp }}/action-example
+          verify-studies: "true"
+          verify-index: "true"
+          python-version: ""
+
+      - name: Assert tampered composite action failed
+        if: steps.tamper_check.outcome != 'failure'
+        shell: bash
+        run: |
+          echo "ERROR: Composite action unexpectedly passed on tampered outputs!" >&2
+          exit 1

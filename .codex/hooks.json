@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c 'for py in python3 python; do command -v \"$py\" >/dev/null 2>&1 && \"$py\" -c \"import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)\" 2>/dev/null && exec \"$py\" \"$1\" --client codex; done; echo \"study-folio guard_ledger: Python 3.10+ not found\" >&2; exit 2' _ ./hooks/guard_ledger.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

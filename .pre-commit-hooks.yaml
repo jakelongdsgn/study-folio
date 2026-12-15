@@ -1,0 +1,15 @@
+- id: study-folio-verify
+  name: study-folio verify frozen studies
+  description: Re-verify frozen study-folio studies (inputs, protocol_lock, /tmp isolation, determinism, committed outputs) in read-only --check mode.
+  entry: study-folio-precommit verify --check
+  language: python
+  files: (^|/)(study\.json|manifest\.lock\.json|inputs/|outputs/|[^/]+\.py$)
+  pass_filenames: true
+
+- id: study-folio-index-verify
+  name: study-folio verify portfolio index and lineage
+  description: Verify cross-study lineage, consumed artifact hashes, and verdicts for affected study-folio portfolios.
+  entry: study-folio-precommit index
+  language: python
+  files: (^|/)(topic\.json|study\.json|manifest\.lock\.json|outputs/|TOPICS_INDEX\.md)
+  pass_filenames: true

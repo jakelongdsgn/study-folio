@@ -1,0 +1,123 @@
+name: study-folio verify
+description: Verify frozen study-folio studies and portfolio lineage in CI.
+branding:
+  icon: check-circle
+  color: green
+
+inputs:
+  root:
+    description: Experiments root directory to scan or verify.
+    required: false
+    default: "."
+  study:
+    description: Optional single study directory to verify instead of scanning root.
+    required: false
+    default: ""
+  verify-studies:
+    description: Verify all non-exempt frozen studies with outputs under root.
+    required: false
+    default: "true"
+  verify-index:
+    description: Run ledger index --root <root> --verify.
+    required: false
+    default: "true"
+  strict-git:
+    description: Pass --strict-git to verify commands.
+    required: false
+    default: "false"
+  timeout:
+    description: Per-run timeout in seconds for score_study.py.
+    required: false
+    default: "300"
+  python-version:
+    description: Python version to set up (leave empty to use the runner's existing Python).
+    required: false
+    default: "3.12"
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      if: ${{ inputs.python-version != '' }}
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Run study-folio verification
+      shell: bash
+      env:
+        SF_ACTION_PATH: ${{ github.action_path }}
+        SF_ROOT: ${{ inputs.root }}
+        SF_STUDY: ${{ inputs.study }}
+        SF_VERIFY_STUDIES: ${{ inputs.verify-studies }}
+        SF_VERIFY_INDEX: ${{ inputs.verify-index }}
+        SF_STRICT_GIT: ${{ inputs.strict-git }}
+        SF_TIMEOUT: ${{ inputs.timeout }}
+      run: |
+        set -euo pipefail
+        PYTHON_BIN=""
+        for cand in python python3; do
+          if command -v "$cand" >/dev/null 2>&1 && "$cand" -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)" 2>/dev/null; then
+            PYTHON_BIN="$(command -v "$cand")"
+            break
+          fi
+        done
+        if [ -z "$PYTHON_BIN" ]; then
+          echo "ERROR: Python 3.10+ not found on PATH." >&2
+          exit 1
+        fi
+        "$PYTHON_BIN" - <<'PY'
+        import os
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        def parse_bool(name: str) -> bool:
+            raw = os.environ[name].strip().lower()
+            if raw in {"1", "true", "yes"}:
+                return True
+            if raw in {"0", "false", "no"}:
+                return False
+            sys.stderr.write(f"ERROR: Invalid boolean for {name}: {os.environ[name]!r}\n")
+            raise SystemExit(2)
+
+        def parse_timeout(name: str) -> str:
+            raw = os.environ[name].strip()
+            try:
+                val = int(raw)
+            except ValueError as exc:
+                sys.stderr.write(f"ERROR: Invalid integer for {name}: {raw!r} ({exc})\n")
+                raise SystemExit(2) from exc
+            if val <= 0:
+                sys.stderr.write(f"ERROR: {name} must be > 0 (got {val})\n")
+                raise SystemExit(2)
+            return str(val)
+
+        action_path = Path(os.environ["SF_ACTION_PATH"])
+        ledger_py = action_path / "skills" / "study-folio" / "scripts" / "ledger.py"
+        precommit_py = action_path / "skills" / "study-folio" / "scripts" / "precommit.py"
+
+        root = os.environ["SF_ROOT"].strip() or "."
+        study = os.environ["SF_STUDY"].strip()
+        verify_studies = parse_bool("SF_VERIFY_STUDIES")
+        verify_index = parse_bool("SF_VERIFY_INDEX")
+        strict_git = parse_bool("SF_STRICT_GIT")
+        timeout = parse_timeout("SF_TIMEOUT")
+
+        if study:
+            cmd = [sys.executable, str(ledger_py), "verify", study, "--check", "--timeout", timeout]
+            if strict_git:
+                cmd.append("--strict-git")
+            subprocess.run(cmd, check=True)
+        elif verify_studies:
+            cmd = [sys.executable, str(precommit_py), "verify", "--all", "--check", "--root", root, "--timeout", timeout]
+            if strict_git:
+                cmd.append("--strict-git")
+            subprocess.run(cmd, check=True)
+
+        if verify_index:
+            subprocess.run(
+                [sys.executable, str(ledger_py), "index", "--root", root, "--verify"],
+                check=True,
+            )
+        PY

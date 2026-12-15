@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ./hooks/guard_ledger.py || python ./hooks/guard_ledger.py",
+            "command": "python3 ./hooks/guard_ledger.py --client antigravity || python ./hooks/guard_ledger.py --client antigravity",
             "timeout": 5
           }
         ]

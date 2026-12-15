@@ -8,7 +8,7 @@ description: >-
   update a TOPICS_INDEX.md experiment portfolio.
 license: MIT
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
 ---
 
 # study-folio
@@ -43,7 +43,7 @@ Before creating canonical study files or running `freeze`, confirm five short qu
 
 ### 3. Run the strict CLI workflow
 
-`scripts/ledger.py`, `references/SPEC.md`, `references/GUIDE.md`, `_template/`, and `_example/` all live inside this skill directory (`skills/study-folio/` when installed as a plugin, or `<skill-dir>/` when installed standalone). When running from another repository, invoke `python3 <skill-dir>/scripts/ledger.py ...` (it resolves `_template/` relative to `ledger.py` automatically).
+`scripts/ledger.py`, `references/SPEC.md`, `references/GUIDE.md`, `_template/`, and `_example/` all live inside this skill directory (`skills/study-folio/` when installed as a plugin, or `<skill-dir>/` when installed standalone). When running from another repository, invoke `python3 <skill-dir>/scripts/ledger.py ...` (it resolves `_template/` relative to `ledger.py` automatically); `study-folio ...` works identically when installed via `uvx` or `pip`.
 
 Follow the `Next:` hints printed by `scripts/ledger.py` at each step:
 

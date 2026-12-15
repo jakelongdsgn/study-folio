@@ -9,12 +9,12 @@ Commands:
       Hashes inputs/, study.json, score_study.py, and local helper scripts;
       captures environment metadata; writes manifest.lock.json atomically.
 
-  verify <study-dir> [--strict-git] [--timeout SECONDS]
+  verify <study-dir> [--strict-git] [--timeout SECONDS] [--check]
       Verifies inputs/ SHA-256s, local consumed_artifacts pins, protocol_lock,
       symlinks, and path-leak/ASCII hygiene; executes score_study.py in fresh
       isolated /tmp copies across parent + PYTHONHASHSEEDs; validates verdict
       and declared arms; atomically writes score.json, manifest.lock.json,
-      and outputs/RESULTS.md.
+      and outputs/RESULTS.md (or checks they match byte-for-byte with --check).
 
   index --root <experiments-dir> [--out <experiments-dir>/TOPICS_INDEX.md]
         [--verify] [--emit-topic-lineage]
@@ -42,7 +42,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, TypeGuard
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 SCHEMA_VERSION = "0.1"
 VALID_VERDICTS: frozenset[str] = frozenset({"PASS", "FAIL", "PARTIAL", "FALSIFIED", "INCONCLUSIVE"})
 RESERVED_TOPIC_SLUGS: frozenset[str] = frozenset({"scratch", "_standards", "_template", "_example"})
@@ -229,7 +229,10 @@ def score_study(study_dir: Path, study: dict[str, Any]) -> dict[str, Any]:
     if len(counts) != 1:
         raise ValueError(f"Mismatched item counts across arms: {sorted(counts)}")
 
-    best_arm = max(sorted(arms_scores.keys()), key=lambda k: arms_scores[k]["primary_score"])
+    best_arm = max(
+        sorted(arms_scores.keys()),
+        key=lambda k: arms_scores[k]["primary_score"],
+    )
     best_score = arms_scores[best_arm]["primary_score"]
     primary_pass = best_score >= min_score
 
@@ -237,8 +240,13 @@ def score_study(study_dir: Path, study: dict[str, Any]) -> dict[str, Any]:
         "schema_version": study["schema_version"],
         "study_id": study["study_id"],
         "arms": arms_scores,
-        "derived_metrics": {"best_arm": best_arm, "best_primary_score": best_score},
-        "gates": {"min_primary_score_pass": primary_pass},
+        "derived_metrics": {
+            "best_arm": best_arm,
+            "best_primary_score": best_score,
+        },
+        "gates": {
+            "min_primary_score_pass": primary_pass,
+        },
         "verdict": "PASS" if primary_pass else "FAIL",
     }
 
@@ -495,6 +503,18 @@ def ledger_cli_hint() -> str:
     raw = sys.argv[0] if sys.argv and sys.argv[0] else ""
     path_str = raw if (raw and Path(raw).name == "ledger.py") else str(relative_hint_path(Path(__file__)))
     return f'"{path_str}"' if " " in path_str else path_str
+
+
+def ledger_cli_cmd() -> str:
+    """Return the CLI command prefix ('study-folio' or 'python3 <ledger.py>')."""
+    raw = sys.argv[0] if sys.argv and sys.argv[0] else ""
+    if raw:
+        p = Path(raw)
+        if p.stem.lower() in {"study-folio", "study-folio-precommit"}:
+            return "study-folio"
+        if p.name == "__main__.py" and __package__ == "study_folio":
+            return "study-folio"
+    return f"python3 {ledger_cli_hint()}"
 
 
 # ---------------------------------------------------------------------------
@@ -829,7 +849,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     else:
         atomic_write_text(scorer_dest, STARTER_SCORER_TEMPLATE)
 
-    cli_hint = ledger_cli_hint()
+    cli_hint = ledger_cli_cmd()
     atomic_write_text(
         study_dir / "STUDY.md",
         f"# Study narrative: {study_id}\n\n"
@@ -840,7 +860,7 @@ def cmd_init(args: argparse.Namespace) -> int:
         "## How to run\n"
         "Document the command or local `run_study.py` used to produce `outputs/raw_results.json`.\n\n"
         "## How to run `verify`\n"
-        f"Run `python3 {cli_hint} verify {study_dir}`. "
+        f"Run `{cli_hint} verify {study_dir}`. "
         "Machine-verified metrics, gate outcomes, pinned hashes, and logged protocol deviations "
         "live in `outputs/RESULTS.md`.\n",
     )
@@ -851,7 +871,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     )
     print(
         f"Next: add any inputs/ files and edit study.json gates if needed, "
-        f"then run: python3 {cli_hint} freeze {study_dir}"
+        f"then run: {cli_hint} freeze {study_dir}"
     )
     return 0
 
@@ -991,7 +1011,7 @@ def cmd_freeze(args: argparse.Namespace) -> int:
     )
     print(
         f"Next: run your experiment (write outputs/raw_*.json), "
-        f"then run: python3 {ledger_cli_hint()} verify {args.study_dir}"
+        f"then run: {ledger_cli_cmd()} verify {args.study_dir}"
     )
     return 0
 
@@ -1560,6 +1580,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
             "consider keeping large blobs outside study-folio.\n"
         )
 
+    check_only = bool(getattr(args, "check", False))
     timeout_s = int(getattr(args, "timeout", DEFAULT_SCORER_TIMEOUT_S))
     if timeout_s <= 0:
         sys.stderr.write(f"ERROR: --timeout must be a positive integer (got {timeout_s})\n")
@@ -1606,7 +1627,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
     }
 
     if not det_pass:
-        atomic_write_bytes(lock_path, canonical_json_bytes(lock))
+        if not check_only:
+            atomic_write_bytes(lock_path, canonical_json_bytes(lock))
         sys.stderr.write(
             f"ERROR: Determinism verification FAILED: {len(unique_hashes)} unique hashes across PYTHONHASHSEEDs.\n"
         )
@@ -1639,10 +1661,46 @@ def cmd_verify(args: argparse.Namespace) -> int:
             )
             return 1
 
+    lock_bytes = canonical_json_bytes(lock)
+    if check_only:
+        expected_files = (
+            (study_dir / "outputs" / "score.json", parent_bytes, "outputs/score.json"),
+            (lock_path, lock_bytes, "manifest.lock.json"),
+            (study_dir / "outputs" / "RESULTS.md", results_bytes, "outputs/RESULTS.md"),
+        )
+        check_errors: list[str] = []
+        for target_path, expected_bytes, rel_label in expected_files:
+            if not target_path.is_file() or target_path.is_symlink():
+                check_errors.append(
+                    f"--check failed: {rel_label} is missing or out of date "
+                    "(re-run verify and commit updated outputs)"
+                )
+                continue
+            try:
+                actual_bytes = target_path.read_bytes()
+            except OSError as exc:
+                check_errors.append(f"--check failed: unable to read {rel_label}: {exc}")
+                continue
+            if actual_bytes != expected_bytes:
+                check_errors.append(
+                    f"--check failed: {rel_label} is missing or out of date "
+                    "(re-run verify and commit updated outputs)"
+                )
+        if check_errors:
+            for err in check_errors:
+                sys.stderr.write(f"ERROR: {err}\n")
+            return 1
+        verdict = score_doc["verdict"]
+        print(
+            f"VERIFY CHECK PASS: {study['study_id']} | verdict={verdict} | "
+            f"determinism=PASS ({len(seeds)} seeds + parent -> {parent_sha[:16]})"
+        )
+        return 0
+
     real_out_dir = study_dir / "outputs"
     real_out_dir.mkdir(parents=True, exist_ok=True)
     atomic_write_bytes(real_out_dir / "score.json", parent_bytes)
-    atomic_write_bytes(lock_path, canonical_json_bytes(lock))
+    atomic_write_bytes(lock_path, lock_bytes)
     atomic_write_bytes(real_out_dir / "RESULTS.md", results_bytes)
 
     verdict = score_doc["verdict"]
@@ -1654,7 +1712,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
     out_hint = root_hint / "TOPICS_INDEX.md"
     print(
         f"Next: review {args.study_dir / 'outputs' / 'RESULTS.md'}, then update index: "
-        f"python3 {ledger_cli_hint()} index --root {root_hint} --out {out_hint} --verify"
+        f"{ledger_cli_cmd()} index --root {root_hint} --out {out_hint} --verify"
     )
     return 0
 
@@ -2304,7 +2362,7 @@ def cmd_index(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     """Construct the CLI argument parser."""
     parser = argparse.ArgumentParser(
-        prog="ledger.py",
+        prog=None,
         description="study-folio: Pure-stdlib CLI for experiment freezing, verification, and indexing.",
     )
     parser.add_argument(
@@ -2359,6 +2417,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=DEFAULT_SCORER_TIMEOUT_S,
         help=f"Per-run timeout in seconds for score_study.py (default: {DEFAULT_SCORER_TIMEOUT_S}).",
+    )
+    p_verify.add_argument(
+        "--check",
+        action="store_true",
+        help="Read-only check: fail if committed score.json, manifest.lock.json, or RESULTS.md is missing or stale.",
     )
     p_verify.set_defaults(func=cmd_verify)
 

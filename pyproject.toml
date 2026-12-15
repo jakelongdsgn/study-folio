@@ -1,3 +1,54 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "study-folio"
+version = "0.3.0"
+description = "Pure-stdlib experiment ledger and deterministic verifier for AI-accelerated research repositories."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [
+  { name = "Jake Long" },
+]
+keywords = [
+  "experiments",
+  "reproducibility",
+  "benchmarks",
+  "ab-testing",
+  "ai-agents",
+  "ledger",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering",
+  "Topic :: Software Development :: Testing",
+]
+
+[project.urls]
+Homepage = "https://github.com/jakelongdsgn/study-folio"
+Repository = "https://github.com/jakelongdsgn/study-folio"
+Issues = "https://github.com/jakelongdsgn/study-folio/issues"
+
+[project.scripts]
+study-folio = "study_folio.ledger:main"
+study-folio-precommit = "study_folio.precommit:main"
+
+[tool.setuptools]
+packages = ["study_folio"]
+
+[tool.setuptools.package-dir]
+study_folio = "skills/study-folio/scripts"
+
 [tool.ruff]
 target-version = "py310"
 line-length = 120
@@ -13,3 +64,5 @@ select = ["E", "F", "W", "B", "I", "UP"]
 python_version = "3.10"
 warn_unused_ignores = true
 no_implicit_optional = true
+mypy_path = ["skills/study-folio/scripts", "hooks"]
+explicit_package_bases = true

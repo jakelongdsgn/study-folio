@@ -1,0 +1,12 @@
+{
+  "name": "study-folio",
+  "version": "0.3.0",
+  "description": "Design, freeze, verify, and audit reproducible experiments with deterministic scoring, edit-guard hooks, and an independent study auditor.",
+  "author": {
+    "name": "Jake Long",
+    "url": "https://github.com/jakelongdsgn"
+  },
+  "homepage": "https://github.com/jakelongdsgn/study-folio",
+  "repository": "https://github.com/jakelongdsgn/study-folio",
+  "license": "MIT"
+}

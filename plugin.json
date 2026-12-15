@@ -1,7 +1,7 @@
 {
   "name": "study-folio",
   "displayName": "Study Folio",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Design, freeze, verify, and audit reproducible experiments with deterministic scoring, edit-guard hooks, and an independent study auditor.",
   "author": {
     "name": "Jake Long",
