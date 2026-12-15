@@ -4,7 +4,7 @@
 You only write two files per study (`study.json` and `score_study.py`), plus a small `topic.json` once per topic. `ledger.py` generates `manifest.lock.json`, `outputs/RESULTS.md`, and `TOPICS_INDEX.md` for you. An A/B test, eval, or benchmark is a `Study`, and each variant (`A`/`B`, control, or treatment) is an `Arm`.
 
 - When you explore or prototype, put files in `scratch/` and ignore the verifier until something is worth keeping.
-- If you are unsure whether a change belongs in a new arm, study, or topic, follow the 3-question decision tree below.
+- If you are unsure if a change belongs in a new arm, study, or topic, follow the 3-question decision tree below.
 - When you are ready to run a canonical study, run `python3 scripts/ledger.py init <topic-slug> 01-<study-slug> --question "..." --arms arm_baseline,arm_treatment` (or copy `_template/`). Follow the printed `Next:` hints through `freeze` -> run experiment -> `verify` -> `index --verify`.
 
 ## 2. Where to read what
@@ -22,7 +22,7 @@ Read `<study>/STUDY.md` and `outputs/RESULTS.md` side by side. `STUDY.md` explai
 ## 3. Scope, fit, and audit discipline
 - Best fit: Reproducible benchmarks, evals, ablations, and statistical analyses that yield a discrete verdict. Keep `score_study.py` deterministic on local files small enough to copy into `/tmp`.
 - Keep outside `study-folio`: Heavy or stochastic runs (GPU training, live LLM rollouts, online A/B traffic) and multi-GB artifacts (model weights, video or audio corpora). Run those outside or track blobs in DVC or MLflow. Save per-item raw records (never pre-computed averages) into `outputs/raw_*.json`, and let `score_study.py` check completeness and compute all aggregates against `inputs/` from scratch.
-- Audit habit: Do not rely on an agent's self-report. Run `python3 scripts/ledger.py verify <study-dir>` yourself or in CI. Inspect a sample of raw records in `outputs/raw_*.json` and review any `## Protocol Deviations` in `outputs/RESULTS.md`.
+- Audit habit: Do not rely on an agent's self-report. Run `python3 scripts/ledger.py verify --check <study-dir>` and `index --verify --check` yourself or in CI (or use `study-folio ...` when installed with PyPI/`uvx`). Inspect a sample of raw records in `outputs/raw_*.json` and review any `## Protocol Deviations` in `outputs/RESULTS.md`.
 
 Minimal `outputs/raw_results.json` expected by the starter `score_study.py`:
 ```json
@@ -73,7 +73,7 @@ python3 scripts/ledger.py verify _example/multi-agency-override/01-single-pass-h
 ## 7. Experiment design wizard
 Paste this prompt into your AI chat before you run `freeze`:
 
-> Read `references/GUIDE.md` and `references/SPEC.md`. Confirm the five questions below with me for [describe your idea], and propose `study.json` gates and the `outputs/raw_results.json` schema. Wait for my approval before creating files or running `freeze`.
+> Read `references/GUIDE.md` and `references/SPEC.md`. Confirm the five questions below with me for [describe your idea], and propose `study.json` gates and the `outputs/raw_results.json` schema. Wait for my approval before you create files or run `freeze`.
 
 1. **Scope:** Does this belong in an existing topic, a new study under that topic, or a new topic?
 2. **Question:** What single, falsifiable question does this study answer?

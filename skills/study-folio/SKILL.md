@@ -26,7 +26,7 @@ Use this skill to run reproducible, audit-ready experiments with `scripts/ledger
 
 ### 1. Align with the user first
 
-Before creating canonical study files or running `freeze`, confirm five short questions with the user and wait for approval:
+Before you create canonical study files or run `freeze`, confirm five short questions with the user and wait for approval:
 
 1. **Scope:** Does this belong in an existing topic, a new study under that topic, or a new topic?
 2. **Question:** What single, falsifiable question does this study answer?
@@ -43,7 +43,7 @@ Before creating canonical study files or running `freeze`, confirm five short qu
 
 ### 3. Run the strict CLI workflow
 
-`scripts/ledger.py`, `references/SPEC.md`, `references/GUIDE.md`, `_template/`, and `_example/` all live inside this skill directory (`skills/study-folio/` when installed as a plugin, or `<skill-dir>/` when installed standalone). When running from another repository, invoke `python3 <skill-dir>/scripts/ledger.py ...` (it resolves `_template/` relative to `ledger.py` automatically); `study-folio ...` works identically when installed via `uvx` or `pip`.
+`scripts/ledger.py`, `references/SPEC.md`, `references/GUIDE.md`, `_template/`, and `_example/` all live inside this skill directory (`skills/study-folio/` when installed as a plugin, or `<skill-dir>/` when installed standalone). From another repository, run `python3 <skill-dir>/scripts/ledger.py ...` (it finds `_template/` relative to `ledger.py`). You can also run `study-folio ...` when installed with `uvx` or `pip`.
 
 Follow the `Next:` hints printed by `scripts/ledger.py` at each step:
 
@@ -61,8 +61,8 @@ Follow the `Next:` hints printed by `scripts/ledger.py` at each step:
 }
 ```
 
-5. **Check:** Run `python3 scripts/ledger.py verify <study-dir> [--strict-git] [--timeout SECONDS]`. `verify` clears stale `outputs/score.json`, runs `score_study.py` in an isolated `/tmp` copy across `PYTHONHASHSEED`s, checks `protocol_lock` and declared `arms`, pins `outputs/raw_*` hashes, and renders `outputs/RESULTS.md`.
-6. **Index:** Run `python3 scripts/ledger.py index --root <experiments-dir> --out <experiments-dir>/TOPICS_INDEX.md --verify [--emit-topic-lineage]` to validate cross-study lineage and update the portfolio index.
+5. **Check:** Run `python3 scripts/ledger.py verify <study-dir> [--strict-git] [--timeout SECONDS] [--check]`. `verify` clears stale `outputs/score.json`, runs `score_study.py` in an isolated `/tmp` copy across `PYTHONHASHSEED`s, checks `protocol_lock` and declared `arms`, pins `outputs/raw_*` hashes, and renders `outputs/RESULTS.md` (or checks committed outputs read-only with `--check`).
+6. **Index:** Run `python3 scripts/ledger.py index --root <experiments-dir> --out <experiments-dir>/TOPICS_INDEX.md --verify [--emit-topic-lineage] [--check]` to validate cross-study lineage and update or check the portfolio index.
 
 ### 4. Consult bundled references when needed
 
@@ -74,6 +74,6 @@ Follow the `Next:` hints printed by `scripts/ledger.py` at each step:
 
 * **Never hand-edit `outputs/score.json`, `outputs/RESULTS.md`, `manifest.lock.json`, `TOPICS_INDEX.md`, or `LINEAGE.md`:** `ledger.py` generates and overwrites them from verified JSON outputs.
 * **Keep `score_study.py` pure stdlib and self-contained:** `verify` copies only `<study-dir>` into `/tmp`, so imports from parent folders or hardcoded absolute paths (`/tmp/`, `/home/`, `/Users/`, `/working_dir/`) will fail.
-* **Do not silently edit locked files after `freeze`:** If you must modify `study.json`, `score_study.py`, `run_study.py`, or local `*.py` helper modules after results exist, log the reason in `study.json["deviations"]` so it appears under `## Protocol Deviations`.
+* **Do not silently edit locked files after `freeze`:** If you change `study.json`, `score_study.py`, `run_study.py`, or local `*.py` helpers after results exist, log the reason in `study.json["deviations"]`.
 * **Do not leave unverified studies in canonical folders:** `index --verify` checks that every canonical study has a valid `outputs/score.json`.
 * **Keep `score_study.py` deterministic:** Sort dict keys and sets and use `json.dumps(..., sort_keys=True)` so every `PYTHONHASHSEED` produces the same bytes.
