@@ -17,10 +17,11 @@ Commands:
       and outputs/RESULTS.md (or checks they match byte-for-byte with --check).
 
   index --root <experiments-dir> [--out <experiments-dir>/TOPICS_INDEX.md]
-        [--verify] [--emit-topic-lineage]
+        [--verify] [--emit-topic-lineage] [--check]
       Scans canonical topics/studies, verifies lockfiles, determinism hashes,
       verdicts, cross-study lineage, consumed_artifacts SHA-256s, and cycles;
-      emits TOPICS_INDEX.md (and optional per-topic 1-hop LINEAGE.md).
+      emits TOPICS_INDEX.md (and optional per-topic 1-hop LINEAGE.md), or
+      validates committed markdown files byte-for-byte with --check.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -301,16 +303,19 @@ def canonical_json_bytes(payload: Any) -> bytes:
 
 
 def atomic_write_bytes(path: Path, data: bytes) -> None:
-    """Atomically write bytes to path, refusing symlinked targets."""
+    """Atomically write bytes to path, refusing symlinked targets and preserving readable permissions."""
     if path.is_symlink():
         raise OSError(f"Refusing to overwrite symlinked target: {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
+    target_mode = stat.S_IMODE(path.stat().st_mode) if (os.name == "posix" and path.exists()) else 0o644
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     tmp_path = Path(tmp_name)
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
             fh.flush()
+        if os.name == "posix":
+            os.chmod(tmp_path, target_mode)
         os.replace(tmp_path, path)
     except BaseException:
         tmp_path.unlink(missing_ok=True)
@@ -850,6 +855,10 @@ def cmd_init(args: argparse.Namespace) -> int:
         atomic_write_text(scorer_dest, STARTER_SCORER_TEMPLATE)
 
     cli_hint = ledger_cli_cmd()
+    try:
+        study_hint = study_dir.relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        study_hint = f"{topic_slug}/{study_dir_name}"
     atomic_write_text(
         study_dir / "STUDY.md",
         f"# Study narrative: {study_id}\n\n"
@@ -860,7 +869,7 @@ def cmd_init(args: argparse.Namespace) -> int:
         "## How to run\n"
         "Document the command or local `run_study.py` used to produce `outputs/raw_results.json`.\n\n"
         "## How to run `verify`\n"
-        f"Run `{cli_hint} verify {study_dir}`. "
+        f"Run `{cli_hint} verify {study_hint}`. "
         "Machine-verified metrics, gate outcomes, pinned hashes, and logged protocol deviations "
         "live in `outputs/RESULTS.md`.\n",
     )
@@ -2308,10 +2317,24 @@ def render_index(
 # ---------------------------------------------------------------------------
 
 
+def _check_generated_markdown(target: Path, expected_bytes: bytes, label: str) -> str | None:
+    """Verify a committed generated markdown file exists, is not a symlink, and matches expected bytes."""
+    if not target.is_file() or target.is_symlink():
+        return f"--check failed: {label} is missing or out of date (re-run index and commit updated outputs)"
+    try:
+        actual = target.read_bytes()
+    except OSError as exc:
+        return f"--check failed: unable to read {label}: {exc}"
+    if actual != expected_bytes:
+        return f"--check failed: {label} is missing or out of date (re-run index and commit updated outputs)"
+    return None
+
+
 def cmd_index(args: argparse.Namespace) -> int:
-    """Scan portfolio, optionally verify integrity, and emit TOPICS_INDEX.md / LINEAGE.md."""
-    if args.out is None and not args.verify and not args.emit_topic_lineage:
-        sys.stderr.write("ERROR: --out is required unless --verify or --emit-topic-lineage is set.\n")
+    """Scan portfolio, optionally verify integrity, and emit or check TOPICS_INDEX.md / LINEAGE.md."""
+    check_only = bool(getattr(args, "check", False))
+    if args.out is None and not args.verify and not args.emit_topic_lineage and not check_only:
+        sys.stderr.write("ERROR: --out is required unless --verify, --emit-topic-lineage, or --check is set.\n")
         return 2
 
     root = args.root.resolve()
@@ -2325,7 +2348,7 @@ def cmd_index(args: argparse.Namespace) -> int:
 
     study_edges, topic_edges = derive_lineage_graphs(scan.study_registry)
 
-    if args.verify:
+    if args.verify or check_only:
         errors = verify_portfolio(scan, study_edges)
         if errors:
             sys.stderr.write(
@@ -2334,6 +2357,36 @@ def cmd_index(args: argparse.Namespace) -> int:
                 + "\n"
             )
             return 1
+
+    if check_only:
+        check_errors: list[str] = []
+        index_target = args.out.resolve() if args.out is not None else (root / "TOPICS_INDEX.md")
+        if args.out is not None or index_target.exists() or index_target.is_symlink():
+            expected_index = render_index(
+                scan.topics, scan.study_registry, study_edges, topic_edges
+            ).encode("utf-8")
+            err = _check_generated_markdown(index_target, expected_index, index_target.name)
+            if err:
+                check_errors.append(err)
+
+        for t in scan.topics:
+            lineage_path = t.path / "LINEAGE.md"
+            if args.emit_topic_lineage or lineage_path.exists() or lineage_path.is_symlink():
+                expected_lin = render_topic_local_lineage(t, scan.study_registry, study_edges).encode("utf-8")
+                err = _check_generated_markdown(lineage_path, expected_lin, f"{t.folder}/LINEAGE.md")
+                if err:
+                    check_errors.append(err)
+
+        if check_errors:
+            for err in check_errors:
+                sys.stderr.write(f"ERROR: {err}\n")
+            return 1
+
+        print(
+            f"Portfolio verification CHECK PASS ({len(scan.topics)} topics, {len(scan.study_registry)} studies, "
+            f"{len(study_edges)} study edges, {len(topic_edges)} topic edges)"
+        )
+        return 0
 
     if args.emit_topic_lineage:
         for t in scan.topics:
@@ -2434,6 +2487,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Verify lockfiles, verdicts, cross-study SHA-256s, and lineage cycles.",
     )
     p_index.add_argument("--emit-topic-lineage", action="store_true", help="Emit 1-hop <topic>/LINEAGE.md files.")
+    p_index.add_argument(
+        "--check",
+        action="store_true",
+        help="Read-only check: fail if committed TOPICS_INDEX.md or LINEAGE.md is missing or stale.",
+    )
     p_index.set_defaults(func=cmd_index)
 
     return parser

@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    branches:
+      - main
   pull_request:
 
 jobs:
@@ -314,4 +316,32 @@ jobs:
         shell: bash
         run: |
           echo "ERROR: Composite action unexpectedly passed on tampered outputs!" >&2
+          exit 1
+
+      - name: Tamper action-example TOPICS_INDEX.md for negative CI test
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+
+          idx = Path(os.environ["RUNNER_TEMP"]) / "action-example" / "TOPICS_INDEX.md"
+          idx.write_text("# tampered\n", encoding="utf-8")
+          PY
+
+      - name: Confirm composite action rejects tampered TOPICS_INDEX.md
+        id: tamper_index_check
+        uses: ./
+        continue-on-error: true
+        with:
+          root: ${{ runner.temp }}/action-example
+          verify-studies: "false"
+          verify-index: "true"
+          python-version: ""
+
+      - name: Assert tampered TOPICS_INDEX.md composite action failed
+        if: steps.tamper_index_check.outcome != 'failure'
+        shell: bash
+        run: |
+          echo "ERROR: Composite action unexpectedly passed on tampered TOPICS_INDEX.md!" >&2
           exit 1

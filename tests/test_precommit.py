@@ -202,14 +202,26 @@ class TestPrecommitWrapper(unittest.TestCase):
             with contextlib.redirect_stdout(out_buf):
                 rc = precommit.main(["index", str(study / "outputs" / "score.json")])
             self.assertEqual(rc, 0, out_buf.getvalue())
-            self.assertIn("Portfolio verification PASS", out_buf.getvalue())
+            self.assertIn("Portfolio verification CHECK PASS", out_buf.getvalue())
 
             # Explicit --root
             out_buf = io.StringIO()
             with contextlib.redirect_stdout(out_buf):
                 rc_root = precommit.main(["index", "--root", str(root)])
             self.assertEqual(rc_root, 0, out_buf.getvalue())
-            self.assertIn("Portfolio verification PASS", out_buf.getvalue())
+            self.assertIn("Portfolio verification CHECK PASS", out_buf.getvalue())
+
+            # Tampered TOPICS_INDEX.md fails precommit index without overwriting disk
+            idx_path = root / "TOPICS_INDEX.md"
+            idx_path.write_bytes(b"# tampered\n")
+            for idx_argv in (["index", str(idx_path)], ["index", "--root", str(root)]):
+                err_buf = io.StringIO()
+                with contextlib.redirect_stderr(err_buf):
+                    rc_idx = precommit.main(idx_argv)
+                self.assertEqual(rc_idx, 1)
+                self.assertIn("TOPICS_INDEX.md", err_buf.getvalue())
+                self.assertEqual(idx_path.read_bytes(), b"# tampered\n")
+            idx_path.unlink()
 
             # Corrupt topic.json in single-topic portfolio must fail (never silently pass!)
             tjson = topic / "topic.json"

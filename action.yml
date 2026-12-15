@@ -117,7 +117,7 @@ runs:
 
         if verify_index:
             subprocess.run(
-                [sys.executable, str(ledger_py), "index", "--root", root, "--verify"],
+                [sys.executable, str(ledger_py), "index", "--root", root, "--verify", "--check"],
                 check=True,
             )
         PY

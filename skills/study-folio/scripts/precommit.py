@@ -241,7 +241,7 @@ def cmd_index(args: argparse.Namespace) -> int:
 
     rc = 0
     for root in roots:
-        res = ledger.main(["index", "--root", str(root), "--verify"])
+        res = ledger.main(["index", "--root", str(root), "--verify", "--check"])
         if res != 0:
             rc = 1
     return rc

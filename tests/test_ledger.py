@@ -649,5 +649,69 @@ time.sleep(5)
             self.assertIn("outputs/RESULTS.md", err)
             self.assertFalse(results_path.exists())
 
+    def test_index_check_permissions_and_relative_study_md_hint(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            init_root = Path(td) / "init_only"
+            init_root.mkdir()
+            # init outside cwd should not leak /tmp/ into STUDY.md
+            init_rc, _, _ = run_cli(
+                [
+                    "init",
+                    "--root",
+                    str(init_root),
+                    "--question",
+                    "Does init hide abs path?",
+                    "beta",
+                    "01-initpath",
+                ]
+            )
+            self.assertEqual(init_rc, 0)
+            study_md = (init_root / "beta" / "01-initpath" / "STUDY.md").read_text(encoding="utf-8")
+            self.assertIn("beta/01-initpath", study_md)
+            self.assertNotIn(str(init_root), study_md)
+
+            root = Path(td) / "portfolio"
+            root.mkdir()
+            study = make_study(root, topic="alpha", folder="01-idxcheck")
+
+            self.assertEqual(run_cli(["freeze", str(study)])[0], 0)
+            (study / "outputs" / "raw_results.json").write_bytes(
+                ledger.canonical_json_bytes({"arms": {"arm_a": [0.1], "arm_b": [0.2]}})
+            )
+            self.assertEqual(run_cli(["verify", str(study)])[0], 0)
+
+            if os.name == "posix":
+                mode = (study / "outputs" / "score.json").stat().st_mode & 0o777
+                self.assertEqual(mode & 0o444, 0o444, f"Expected world-readable file, got {oct(mode)}")
+
+            idx_path = root / "TOPICS_INDEX.md"
+            self.assertEqual(
+                run_cli(["index", "--root", str(root), "--out", str(idx_path), "--verify", "--emit-topic-lineage"])[0],
+                0,
+            )
+            orig_idx = idx_path.read_bytes()
+            lin_path = root / "alpha" / "LINEAGE.md"
+            orig_lin = lin_path.read_bytes()
+
+            code, out, err = run_cli(["index", "--root", str(root), "--verify", "--check"])
+            self.assertEqual(code, 0, err)
+            self.assertIn("Portfolio verification CHECK PASS", out)
+
+            # Tamper TOPICS_INDEX.md -> --check fails without overwriting disk
+            idx_path.write_bytes(b"# tampered\n")
+            code, _, err = run_cli(["index", "--root", str(root), "--verify", "--check"])
+            self.assertEqual(code, 1)
+            self.assertIn("TOPICS_INDEX.md", err)
+            self.assertEqual(idx_path.read_bytes(), b"# tampered\n")
+            idx_path.write_bytes(orig_idx)
+
+            # Tamper LINEAGE.md -> --check fails without overwriting disk
+            lin_path.write_bytes(b"# tampered lineage\n")
+            code, _, err = run_cli(["index", "--root", str(root), "--verify", "--check"])
+            self.assertEqual(code, 1)
+            self.assertIn("LINEAGE.md", err)
+            self.assertEqual(lin_path.read_bytes(), b"# tampered lineage\n")
+            lin_path.write_bytes(orig_lin)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

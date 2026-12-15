@@ -8,19 +8,22 @@ Deterministic code computes every final metric, verdict, and report, never the A
 
 ## Demo: Catching a silent goalpost shift
 
-Verify a frozen study, then relax one gate threshold in `study.json` (`1.15 -> 1.30`) without logging a protocol deviation:
+*(Examples below use `study-folio` from [Option 1](#option-1-cli-via-uvx--pipx--pip), or `python3 skills/study-folio/scripts/ledger.py` from a local clone.)*
+
+Verify an isolated copy of the worked example, then relax one gate threshold in `study.json` (`1.15 -> 1.30`) without logging an entry in `study.json['deviations']` (see the [SPEC.md](https://github.com/jakelongdsgn/study-folio/blob/main/skills/study-folio/references/SPEC.md) deviations schema):
 
 ```sh
-$ study-folio verify skills/study-folio/_example/multi-agency-override/01-single-pass-hybrid
+$ cp -r skills/study-folio/_example/multi-agency-override/01-single-pass-hybrid /tmp/sf-demo
+$ study-folio verify /tmp/sf-demo
 VERIFY PASS: multi-agency-override/01 | verdict=PARTIAL | determinism=PASS (6 seeds + parent -> 99acfa87db7931c8)
-Next: review .../outputs/RESULTS.md, then update index: study-folio index --root ... --out .../TOPICS_INDEX.md --verify
+Next: review /tmp/sf-demo/outputs/RESULTS.md, then update index: study-folio index --root /tmp --out /tmp/TOPICS_INDEX.md --verify
 
-# Suppose an agent quietly relaxes max_latency_ratio_promote in study.json from 1.15 to 1.30:
-$ study-folio verify 01-single-pass-hybrid
+# Suppose an agent quietly relaxes max_latency_ratio_promote in /tmp/sf-demo/study.json from 1.15 to 1.30:
+$ study-folio verify /tmp/sf-demo
 ERROR: protocol_lock violation: 'study.json' changed after freeze without a logged entry in study.json['deviations']
 ```
 
-And instead of an AI-written summary, `verify` renders `outputs/RESULTS.md` directly from deterministic `outputs/score.json`:
+Instead of an AI-written summary, `verify` renders `outputs/RESULTS.md` directly from deterministic `outputs/score.json` *(excerpt below)*:
 
 ```markdown
 # Results: `multi-agency-override/01`
@@ -29,6 +32,8 @@ And instead of an AI-written summary, `verify` renders `outputs/RESULTS.md` dire
 - **Verdict:** **PARTIAL**
 - **Determinism:** `PASS` (`1` unique hash across `6` seeds + parent; `outputs/score.json` SHA-256 `99acfa87db7931c8`)
 - **Triggered Branch:** `branch_close_opt_in`
+...
+## Gates
 
 | Gate | Result | Threshold (`study.json`) |
 | :--- | :--- | ---: |
@@ -36,6 +41,7 @@ And instead of an AI-written summary, `verify` renders `outputs/RESULTS.md` dire
 | `max_latency_ratio_opt_in_pass` | `PASS` | 1.3500 |
 | `max_latency_ratio_promote_pass` | `FAIL` | 1.1500 |
 | `min_all_of_n_accuracy_pass` | `PASS` | 0.9000 |
+...
 ```
 
 ## Problem statement
@@ -48,7 +54,7 @@ When a team or agent runs dozens of real studies a week, repositories break down
 
 * **Prevents folder sprawl:** Keeps variants as `arms` and sweeps as parameter grids inside one study instead of creating dozens of folders. Scales cleanly past 50 topics and 100 studies.
 
-* **Compresses human review:** Lets you check verdicts in `TOPICS_INDEX.md`, run `verify` and `index --verify` in CI, and inspect only `outputs/RESULTS.md` and `## Protocol Deviations`.
+* **Compresses human review:** Lets you check verdicts in `TOPICS_INDEX.md`, run `verify --check` and `index --verify --check` in CI, and inspect only `outputs/RESULTS.md` and `## Protocol Deviations`.
 
 * **Blocks silent goalpost shifts:** Locks `inputs/`, `study.json`, `score_study.py`, optional `run_study.py`, and local `*.py` helper modules before results exist, and refuses post-result re-freezes without `--force`. An agent cannot silently turn a `FAIL` into a `PASS`.
 
@@ -87,38 +93,110 @@ pip install .
 
 ### Option 2: Antigravity Plugin (full bundle)
 
-Clone or copy this repository into `~/.gemini/config/plugins/study-folio/` (global) or `.agents/plugins/study-folio/` (workspace), or install via `agy plugin install`.
+Clone and install locally:
+
+```sh
+git clone https://github.com/jakelongdsgn/study-folio.git
+agy plugin install ./study-folio
+```
+
+*(Or copy the repository into `~/.gemini/config/plugins/study-folio/` globally or `.agents/plugins/study-folio/` per workspace.)*
 
 Installing as a plugin enables:
 - The self-contained `study-folio` skill (`skills/study-folio/`)
-- A `PreToolUse` edit-guard hook (`hooks.json` + `hooks/guard_ledger.py`) that blocks hand-edits to `outputs/score.json`, `outputs/RESULTS.md`, `manifest.lock.json`, `TOPICS_INDEX.md`, and `LINEAGE.md`, prompts before modifying frozen `inputs/`, post-freeze `protocol_lock` files, verified `outputs/raw_*.json`, or running `freeze --force` / mutating shell commands on ledger files, and exits non-zero rather than silently failing open on unrecognized payloads *(note: this is a workflow guardrail, not an OS-level security sandbox)*
+- A `PreToolUse` edit-guard hook (`hooks.json` + `hooks/guard_ledger.py`) that blocks hand-edits to `outputs/score.json`, `outputs/RESULTS.md`, `manifest.lock.json`, `TOPICS_INDEX.md`, and `LINEAGE.md`, prompts before modifying frozen `inputs/`, post-freeze `protocol_lock` files, verified `outputs/raw_*.json`, or running `freeze --force` / mutating shell commands on ledger files, and emits `force_ask` rather than silently failing open on unrecognized payloads *(note: this is a workflow guardrail, not an OS-level security sandbox)*
 - Always-on ledger rules (`rules/AGENTS.md`)
 - An independent, strictly read-only `study-auditor` subagent (`agents/study-auditor.md`, `tools: [read_file]`)
 
 ### Option 3: Claude Code Plugin & Codex CLI Hooks
 
-- **Claude Code:** Install this repository as a Claude Code plugin (`.claude-plugin/plugin.json` + `hooks/hooks.json`). `hooks/guard_ledger.py` translates decisions to `hookSpecificOutput` (`deny` / `ask`) for `Write`, `Edit`, `MultiEdit`, `NotebookEdit`, and `Bash`. *(Note: `agents/study-auditor.md` uses Antigravity-specific `tools: [read_file]` frontmatter.)*
-- **Codex CLI:** Enable Codex hooks (e.g., `[features] hooks = true` / trusting `.codex/hooks.json`) with `hooks/guard_ledger.py` at `./hooks/guard_ledger.py` to enforce `PreToolUse` checks on `Bash` and multi-file `apply_patch` payloads. Because Codex `PreToolUse` does not support `ask` prompts, `--client codex` maps all guarded rules to `deny`.
+- **Claude Code:** Clone the repository and load it with:
+  ```sh
+  claude --plugin-dir /path/to/study-folio
+  ```
+  `hooks/hooks.json` + `hooks/guard_ledger.py` translate decisions to `hookSpecificOutput` (`deny` / `ask`) for `Write`, `Edit`, `MultiEdit`, `NotebookEdit`, and `Bash`. *(Note: `agents/study-auditor.md` uses Antigravity-specific `tools: [read_file]` frontmatter.)*
+- **Codex CLI:** Copy **both** `.codex/hooks.json` and `hooks/guard_ledger.py` into your target repository (keeping `hooks/guard_ledger.py` at `./hooks/guard_ledger.py`) and enable Codex hooks in `.codex/config.toml` or `~/.codex/config.toml`:
+  ```toml
+  [features]
+  hooks = true
+  ```
+  Because Codex `PreToolUse` does not support `ask` prompts, `--client codex` maps all guarded rules (`Bash` and multi-file `apply_patch`) to `deny`.
 
 ### Option 4: Standalone Agent Skill (cross-agent portable)
 
 Install only the self-contained `skills/study-folio/` folder (e.g., via `npx skills add jakelongdsgn/study-folio`, or copy `skills/study-folio/` into `.agents/skills/study-folio/`, `~/.gemini/config/skills/study-folio/`, or `~/.claude/skills/study-folio/`).
 
+## Quickstart
+
+### Create your first study (no repo clone needed)
+
+1. Scaffold a topic and study:
+
+```sh
+uvx study-folio init --root experiments --question "Does concise prompting improve exact-match accuracy?" --arms baseline,concise prompt-ab 01-concise-vs-verbose
+```
+
+2. Optionally add frozen reference data under `experiments/prompt-ab/01-concise-vs-verbose/inputs/` (for example `ground_truth.json`), adjust thresholds in `study.json["gates"]`, and freeze the protocol:
+
+```sh
+uvx study-folio freeze experiments/prompt-ab/01-concise-vs-verbose
+```
+
+3. Run your experiment arms and write per-item raw records (never pre-computed averages) to `experiments/prompt-ab/01-concise-vs-verbose/outputs/raw_results.json`:
+
+```json
+{
+  "arms": {
+    "baseline": [{"id": "1", "prediction": "A", "expected": "A"}],
+    "concise":  [{"id": "1", "prediction": "A", "expected": "A"}]
+  }
+}
+```
+
+4. Verify hashes, `/tmp` isolation, and determinism, and render `outputs/RESULTS.md`:
+
+```sh
+uvx study-folio verify experiments/prompt-ab/01-concise-vs-verbose
+```
+
+5. Generate and verify the portfolio index:
+
+```sh
+uvx study-folio index --root experiments --out experiments/TOPICS_INDEX.md --verify
+```
+
+### Verify from a local clone
+
+From the repository root:
+
+```sh
+python3 skills/study-folio/scripts/ledger.py verify --check skills/study-folio/_example/multi-agency-override/01-single-pass-hybrid
+python3 -m unittest discover -s tests -p 'test_*.py' -v
+```
+
 ## CI & `pre-commit` enforcement
 
 ### GitHub Actions
 
-Add PR verification in `.github/workflows/experiments.yml` using [action.yml](action.yml) (runs `verify --check` so tampered or stale committed `outputs/score.json`, `manifest.lock.json`, and `outputs/RESULTS.md` fail CI without being overwritten):
+Add PR verification in `.github/workflows/experiments.yml` using [action.yml](https://github.com/jakelongdsgn/study-folio/blob/main/action.yml) (runs read-only `--check` on both frozen studies and `TOPICS_INDEX.md` so tampered or stale committed outputs fail CI without being overwritten; also supports optional `study`, `strict-git`, and `timeout` inputs):
 
 ```yaml
-- uses: jakelongdsgn/study-folio@v0.3.0
-  with:
-    root: experiments
+name: Experiments Check
+on: [push, pull_request]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jakelongdsgn/study-folio@v0.3.0
+        with:
+          root: experiments
 ```
 
 ### `pre-commit`
 
-Add to `.pre-commit-config.yaml` using [.pre-commit-hooks.yaml](.pre-commit-hooks.yaml):
+Add to `.pre-commit-config.yaml` using [.pre-commit-hooks.yaml](https://github.com/jakelongdsgn/study-folio/blob/main/.pre-commit-hooks.yaml), then run `pre-commit install` (and `pre-commit run --all-files` to test):
 
 ```yaml
 repos:
@@ -129,32 +207,18 @@ repos:
       - id: study-folio-index-verify
 ```
 
-## Quickstart
-
-From the repository root:
-
-1. Verify the worked example:
-
-```sh
-python3 skills/study-folio/scripts/ledger.py verify skills/study-folio/_example/multi-agency-override/01-single-pass-hybrid
-```
-
-2. Run the unit test suite:
-
-```sh
-python3 -m unittest discover -s tests -p 'test_*.py' -v
-```
+`study-folio-verify` skips frozen pre-run studies that do not yet have outputs and runs read-only `--check` once `outputs/raw_*.json` or `outputs/score.json` exists.
 
 ## Where to go next
 
-* `skills/study-folio/references/GUIDE.md`: Practical guide, human reading map, `outputs/raw_results.json` shape, and the 5-question design wizard.
+* [GUIDE.md](https://github.com/jakelongdsgn/study-folio/blob/main/skills/study-folio/references/GUIDE.md): Practical guide, human reading map, `outputs/raw_results.json` shape, and the 5-question design wizard.
 
-* `skills/study-folio/references/SPEC.md`: Folder layout, strict schemas, CLI commands (`init`, `freeze`, `verify`, `index`), and failure modes.
+* [SPEC.md](https://github.com/jakelongdsgn/study-folio/blob/main/skills/study-folio/references/SPEC.md): Folder layout, strict schemas, CLI commands (`init`, `freeze`, `verify`, `index`), and failure modes.
 
-* `skills/study-folio/_example/multi-agency-override/`: Complete, verified topic and study (`01-single-pass-hybrid/`).
+* [multi-agency-override](https://github.com/jakelongdsgn/study-folio/tree/main/skills/study-folio/_example/multi-agency-override): Complete, verified topic and study (`01-single-pass-hybrid/`).
 
-* `skills/study-folio/_template/`: Starter files used by `ledger.py init` (with an embedded standalone fallback inside `skills/study-folio/scripts/ledger.py`).
+* [_template](https://github.com/jakelongdsgn/study-folio/tree/main/skills/study-folio/_template): Starter files used by `ledger.py init` (with an embedded standalone fallback inside `skills/study-folio/scripts/ledger.py`).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](https://github.com/jakelongdsgn/study-folio/blob/main/LICENSE).
