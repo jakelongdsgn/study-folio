@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "study-folio"
-version = "0.3.1"
+version = "0.3.2"
 description = "Pure-stdlib experiment ledger and deterministic verifier for AI-accelerated research repositories."
 readme = "README.md"
 license = { file = "LICENSE" }

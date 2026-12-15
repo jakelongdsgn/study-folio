@@ -200,7 +200,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: jakelongdsgn/study-folio@v0.3.1
+      - uses: jakelongdsgn/study-folio@v0.3.2
         with:
           root: experiments
 ```
@@ -212,7 +212,7 @@ Add these hooks from [.pre-commit-hooks.yaml](https://github.com/jakelongdsgn/st
 ```yaml
 repos:
   - repo: https://github.com/jakelongdsgn/study-folio
-    rev: v0.3.1
+    rev: v0.3.2
     hooks:
       - id: study-folio-verify
       - id: study-folio-index-verify
