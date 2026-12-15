@@ -8,7 +8,7 @@ description: >-
   update a TOPICS_INDEX.md experiment portfolio.
 license: MIT
 metadata:
-  version: "0.3.2"
+  version: "0.3.3"
 ---
 
 # study-folio

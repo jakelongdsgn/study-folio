@@ -71,7 +71,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: jakelongdsgn/study-folio@v0.3.2
+      - uses: jakelongdsgn/study-folio@v0.3.3
         with:
           root: experiments
 ```
@@ -83,7 +83,7 @@ Add hooks from [.pre-commit-hooks.yaml](https://github.com/jakelongdsgn/study-fo
 ```yaml
 repos:
   - repo: https://github.com/jakelongdsgn/study-folio
-    rev: v0.3.2
+    rev: v0.3.3
     hooks:
       - id: study-folio-verify
       - id: study-folio-index-verify
