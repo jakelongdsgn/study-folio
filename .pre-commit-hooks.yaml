@@ -5,6 +5,7 @@
   language: python
   files: (^|/)(study\.json|manifest\.lock\.json|inputs/|outputs/|[^/]+\.py$)
   pass_filenames: true
+  require_serial: true
 
 - id: study-folio-index-verify
   name: study-folio verify portfolio index and lineage
@@ -13,3 +14,4 @@
   language: python
   files: (^|/)(topic\.json|study\.json|manifest\.lock\.json|outputs/|TOPICS_INDEX\.md)
   pass_filenames: true
+  require_serial: true

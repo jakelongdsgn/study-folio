@@ -16,6 +16,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 HOOKS_DIR = REPO_ROOT / "hooks"
@@ -253,6 +254,52 @@ class TestGuardLedgerUnit(unittest.TestCase):
         )
         for cmd in safe:
             self.assertEqual(guard_ledger.evaluate_command(cmd), {}, cmd)
+
+    def test_missing_ledger_path_falls_back_to_cli_or_uvx(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            topic = root / "topic-a"
+            study = topic / "01-baseline"
+            (study / "inputs").mkdir(parents=True)
+            (topic / "topic.json").write_text(
+                json.dumps({"schema_version": "0.1", "topic": "topic-a"}), encoding="utf-8"
+            )
+            (root / "TOPICS_INDEX.md").write_text(
+                "# Experiments Portfolio Index (Auto-Generated)\n", encoding="utf-8"
+            )
+            _write_study(
+                study,
+                study_json={"schema_version": "0.1", "study_id": "topic-a/01"},
+                lock_json={"schema_version": "0.1", "protocol_lock": {"hashes": {}}},
+            )
+            (study / "inputs" / "q.json").write_text("{}", encoding="utf-8")
+
+            missing_ledger = root / "missing" / "ledger.py"
+            targets = (
+                study / "outputs" / "score.json",
+                study / "manifest.lock.json",
+                root / "TOPICS_INDEX.md",
+                topic / "LINEAGE.md",
+                study / "inputs" / "q.json",
+            )
+
+            with (
+                mock.patch.object(guard_ledger, "LEDGER_PATH", missing_ledger),
+                mock.patch.object(guard_ledger.shutil, "which", return_value="/usr/local/bin/study-folio"),
+            ):
+                for target in targets:
+                    reason = guard_ledger.evaluate_path(target).get("reason", "")
+                    self.assertIn("`study-folio ", reason, str(target))
+                    self.assertNotIn("missing", reason, str(target))
+
+            with (
+                mock.patch.object(guard_ledger, "LEDGER_PATH", missing_ledger),
+                mock.patch.object(guard_ledger.shutil, "which", return_value=None),
+            ):
+                for target in targets:
+                    reason = guard_ledger.evaluate_path(target).get("reason", "")
+                    self.assertIn("`uvx study-folio ", reason, str(target))
+                    self.assertNotIn("missing", reason, str(target))
 
 
 class TestGuardLedgerCLI(unittest.TestCase):
