@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "study-folio",
+  "owner": {
+    "name": "Jake Long",
+    "url": "https://github.com/jakelongdsgn"
+  },
+  "description": "Reproducible experiment ledger and verifier for AI-accelerated research.",
+  "plugins": [
+    {
+      "name": "study-folio",
+      "source": "./",
+      "description": "Design, freeze, verify, and audit reproducible experiments with deterministic scoring, edit-guard hooks, and an independent study auditor.",
+      "license": "MIT"
+    }
+  ]
+}

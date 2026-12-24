@@ -8,5 +8,16 @@
   },
   "homepage": "https://github.com/jakelongdsgn/study-folio",
   "repository": "https://github.com/jakelongdsgn/study-folio",
-  "license": "MIT"
+  "license": "MIT",
+  "displayName": "Study Folio",
+  "keywords": [
+    "experiments",
+    "reproducibility",
+    "benchmarks",
+    "ab-testing",
+    "evals"
+  ],
+  "agents": [
+    "./.claude-plugin/agents/study-auditor.md"
+  ]
 }
