@@ -10,6 +10,10 @@ Expects per-item raw records in outputs/raw_results.json (never pre-computed ave
   }
 If inputs/ground_truth.json exists ({"entries": [{"id": "...", "expected": "..."}]}),
 expected labels and item completeness are checked against the frozen ground truth.
+
+The first arm in study.json["arms"] is the baseline. PASS requires the best other arm to
+reach gates.min_primary_score and to beat the baseline by at least
+gates.min_gain_vs_baseline (0.0 means "at least as good as the baseline").
 """
 
 from __future__ import annotations
@@ -48,6 +52,11 @@ def score_study(study_dir: Path, study: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(arms_raw, dict) or not arms_raw:
         raise ValueError("outputs/raw_results.json['arms'] must be a non-empty object.")
 
+    declared_arms = [str(a) for a in study.get("arms") or []]
+    baseline_arm = declared_arms[0] if len(declared_arms) > 1 else None
+    if baseline_arm is not None and baseline_arm not in arms_raw:
+        raise ValueError(f"Baseline arm '{baseline_arm}' is missing from outputs/raw_results.json['arms'].")
+
     arms_scores: dict[str, dict[str, Any]] = {}
     counts: set[int] = set()
     for arm_name in sorted(arms_raw.keys()):
@@ -56,6 +65,9 @@ def score_study(study_dir: Path, study: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(
                 f"Arm '{arm_name}' must contain a non-empty list of per-item records (not pre-averaged metrics)."
             )
+        record_ids = [str(r["id"]) for r in records if "id" in r]
+        if len(record_ids) != len(set(record_ids)):
+            raise ValueError(f"Arm '{arm_name}' contains duplicate item IDs.")
         if gt_map is not None:
             seen_ids = {str(r["id"]) for r in records}
             if seen_ids != set(gt_map.keys()):
@@ -78,25 +90,30 @@ def score_study(study_dir: Path, study: dict[str, Any]) -> dict[str, Any]:
     if len(counts) != 1:
         raise ValueError(f"Mismatched item counts across arms: {sorted(counts)}")
 
+    candidates = sorted(a for a in arms_scores if a != baseline_arm)
+    if not candidates:
+        raise ValueError("outputs/raw_results.json['arms'] has no arm to compare with the baseline.")
     best_arm = max(
-        sorted(arms_scores.keys()),
+        candidates,
         key=lambda k: arms_scores[k]["primary_score"],
     )
     best_score = arms_scores[best_arm]["primary_score"]
-    primary_pass = best_score >= min_score
+    derived: dict[str, Any] = {"best_arm": best_arm, "best_primary_score": best_score}
+    gates = {"min_primary_score_pass": best_score >= min_score}
+    if baseline_arm is not None:
+        min_gain = float(study.get("gates", {}).get("min_gain_vs_baseline", 0.0))
+        gain = round(best_score - arms_scores[baseline_arm]["primary_score"], 4)
+        derived["baseline_arm"] = baseline_arm
+        derived["gain_vs_baseline"] = gain
+        gates["min_gain_vs_baseline_pass"] = gain >= min_gain
 
     return {
         "schema_version": study["schema_version"],
         "study_id": study["study_id"],
         "arms": arms_scores,
-        "derived_metrics": {
-            "best_arm": best_arm,
-            "best_primary_score": best_score,
-        },
-        "gates": {
-            "min_primary_score_pass": primary_pass,
-        },
-        "verdict": "PASS" if primary_pass else "FAIL",
+        "derived_metrics": derived,
+        "gates": gates,
+        "verdict": "PASS" if all(gates.values()) else "FAIL",
     }
 
 

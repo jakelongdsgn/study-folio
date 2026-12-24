@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -712,6 +713,107 @@ time.sleep(5)
             self.assertIn("LINEAGE.md", err)
             self.assertEqual(lin_path.read_bytes(), b"# tampered lineage\n")
             lin_path.write_bytes(orig_lin)
+
+    def _starter_study(self, root: Path, name: str, ground_truth: list[str] | None = None) -> Path:
+        argv = ["init", "t", name, "--root", str(root), "--question", "Better?", "--arms", "base,new"]
+        self.assertEqual(run_cli(argv)[0], 0)
+        study = root / "t" / name
+        if ground_truth:
+            entries = [{"id": i, "expected": "A"} for i in ground_truth]
+            (study / "inputs" / "ground_truth.json").write_bytes(ledger.canonical_json_bytes({"entries": entries}))
+        self.assertEqual(run_cli(["freeze", str(study)])[0], 0)
+        return study
+
+    def _verify_with(
+        self, study: Path, base: list[tuple[str, str]], new: list[tuple[str, str]]
+    ) -> tuple[int, str, str]:
+        arms = {
+            arm: [{"id": i, "prediction": p, "expected": "A"} for i, p in records]
+            for arm, records in (("base", base), ("new", new))
+        }
+        (study / "outputs" / "raw_results.json").write_bytes(ledger.canonical_json_bytes({"arms": arms}))
+        return run_cli(["verify", str(study)])
+
+    def test_starter_scorer_compares_treatment_with_baseline(self) -> None:
+        good, bad = [("1", "A")], [("1", "B")]
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for name, base, new, verdict in (
+                ("01-worse", good, bad, "FAIL"),
+                ("02-better", bad, good, "PASS"),
+                ("03-tie", good, good, "PASS"),
+                ("04-below", [(str(i), "B") for i in range(2)], [("0", "A"), ("1", "B")], "FAIL"),
+            ):
+                code, out, err = self._verify_with(self._starter_study(root, name), base, new)
+                self.assertEqual(code, 0, err)
+                self.assertIn(f"verdict={verdict}", out, name)
+
+    def test_starter_scorer_rejects_duplicate_ids(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            for name, truth in (("01-truth", ["1", "2"]), ("02-none", None)):
+                study = self._starter_study(Path(td), name, truth)
+                records = [("1", "A")] * 9 + [("2", "B")]
+                code, _, err = self._verify_with(study, records, records)
+                self.assertEqual(code, 1)
+                self.assertIn("duplicate item IDs", err)
+
+    def test_forced_freeze_after_results_is_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            study = self._starter_study(Path(td), "01-a")
+            results = study / "outputs" / "RESULTS.md"
+            self.assertEqual(self._verify_with(study, [("1", "A")], [("1", "A")])[0], 0)
+            self.assertNotIn("Re-frozen", results.read_text(encoding="utf-8"))
+
+            # Deleting the outputs first must not hide that results existed.
+            shutil.rmtree(study / "outputs")
+            (study / "outputs").mkdir()
+            self.assertEqual(run_cli(["freeze", str(study), "--force"])[0], 0)
+            self.assertEqual(self._verify_with(study, [("1", "A")], [("1", "A")])[0], 0)
+            text = results.read_text(encoding="utf-8")
+            self.assertIn("**Re-frozen:**", text)
+            self.assertIn("after results already existed", text)
+
+    def test_index_check_requires_index_and_portfolio_root(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            study = self._starter_study(root, "01-a")
+            self.assertEqual(self._verify_with(study, [("1", "A")], [("1", "A")])[0], 0)
+            code, _, err = run_cli(["index", "--root", str(root), "--verify", "--check"])
+            self.assertEqual(code, 1)
+            self.assertIn("TOPICS_INDEX.md is missing", err)
+            for wrong_root in (study, study.parent):
+                code, _, err = run_cli(["index", "--root", str(wrong_root), "--verify", "--check"])
+                self.assertEqual(code, 2)
+                self.assertIn("experiments root", err)
+
+    def test_init_with_relative_root_gives_a_usable_verify_path(self) -> None:
+        old_cwd = Path.cwd()
+        with tempfile.TemporaryDirectory() as td:
+            try:
+                os.chdir(td)
+                study = self._starter_study(Path("experiments"), "01-a")
+                text = (study / "STUDY.md").read_text(encoding="utf-8")
+            finally:
+                os.chdir(old_cwd)
+        self.assertIn("verify experiments/t/01-a`", text)
+
+    def test_documented_helper_import_works(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            scorer = (
+                "import sys\nfrom pathlib import Path\n"
+                "sys.path.insert(0, str(Path(__file__).resolve().parent))\nimport helper\n" + SIMPLE_SCORER.replace(
+                    "from __future__ import annotations\n", ""
+                )
+            )
+            study = make_study(Path(td), scorer_code=scorer)
+            (study / "helper.py").write_text("X = 1\n", encoding="utf-8")
+            self.assertEqual(run_cli(["freeze", str(study)])[0], 0)
+            (study / "outputs" / "raw_results.json").write_bytes(
+                ledger.canonical_json_bytes({"arms": {"arm_a": [0.1], "arm_b": [0.2]}})
+            )
+            code, _, err = run_cli(["verify", str(study)])
+            self.assertEqual(code, 0, err)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

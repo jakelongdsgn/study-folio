@@ -66,7 +66,7 @@ runs:
           echo "ERROR: Python 3.10+ not found on PATH." >&2
           exit 1
         fi
-        "$PYTHON_BIN" - <<'PY'
+        "$PYTHON_BIN" -I - <<'PY'
         import os
         import subprocess
         import sys

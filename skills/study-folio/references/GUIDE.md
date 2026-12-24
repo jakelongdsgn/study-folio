@@ -34,6 +34,13 @@ Minimal `outputs/raw_results.json` expected by the starter `score_study.py`:
 }
 ```
 
+Optional `inputs/ground_truth.json` for the starter `score_study.py`. When this file exists, its labels replace `expected` in the raw records, and every arm must cover each ID exactly once:
+```json
+{"entries": [{"id": "1", "expected": "A"}]}
+```
+
+The starter scorer treats the first arm in `study.json` as the baseline. `PASS` requires the best other arm to reach `min_primary_score` and to gain at least `min_gain_vs_baseline` over the baseline. The default `0.0` allows a tie, so set a higher value if the study must show an improvement. The worked example uses its own scorer and a different `ground_truth.json` shape.
+
 ## 4. 3-question grouping tree
 ```mermaid
 flowchart TD

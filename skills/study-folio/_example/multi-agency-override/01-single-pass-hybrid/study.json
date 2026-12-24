@@ -19,7 +19,7 @@
   ],
   "evaluation_scope": {
     "corpus_ids": ["HIPAA_FDA", "OSHA", "IRS"],
-    "trials_n": 3,
+    "trials_n": 1,
     "parameter_grids": {
       "arm_hybrid_single_pass": {
         "reserve_bm25_slots": [0, 2],

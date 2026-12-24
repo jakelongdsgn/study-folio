@@ -54,7 +54,7 @@ You only author `study.json` and `score_study.py` per study (plus `topic.json` o
   "question": "Single falsifiable question?",
   "determinism": {"pythonhashseeds": [1, 2]},
   "arms": ["arm_baseline", "arm_treatment"],
-  "gates": {"min_primary_score": 0.8}
+  "gates": {"min_primary_score": 0.8, "min_gain_vs_baseline": 0.0}
 }
 ```
 
@@ -95,8 +95,8 @@ Each entry in `deviations` is a non-empty string or a `{"file": "...", "reason":
   "schema_version": "0.1",
   "study_id": "<topic-slug>/01",
   "arms": {"arm_baseline": {"n_items": 2, "primary_score": 0.5}, "arm_treatment": {"n_items": 2, "primary_score": 1.0}},
-  "derived_metrics": {"best_arm": "arm_treatment", "best_primary_score": 1.0},
-  "gates": {"min_primary_score_pass": true},
+  "derived_metrics": {"baseline_arm": "arm_baseline", "best_arm": "arm_treatment", "best_primary_score": 1.0, "gain_vs_baseline": 0.5},
+  "gates": {"min_gain_vs_baseline_pass": true, "min_primary_score_pass": true},
   "verdict": "PASS"
 }
 ```
@@ -109,13 +109,13 @@ Every command below also works with `study-folio ...` when installed from PyPI o
 
 1. `python3 scripts/ledger.py init <topic-slug> <NN>-<study-slug> --question "..." [--arms a,b] [--parent <topic>/01] [--track <track>] [--root <dir>]`: Creates `topic.json` and `TOPIC.md` if missing, scaffolds `<study-dir>` with `study.json`, `STUDY.md`, `score_study.py` (using `_template/` if present, otherwise the embedded starter scorer), `inputs/`, and `outputs/`, and prints the next command.
 
-2. `python3 scripts/ledger.py freeze <study-dir> [--strict-git] [--force]`: Hashes `inputs/`, `study.json`, `score_study.py`, optional `run_study.py`, and all local `*.py` helper modules (outside `inputs/` and `outputs/`) to create `protocol_lock` before results exist. Refuses to overwrite an existing `manifest.lock.json` or freeze after results exist unless you pass `--force` (which records `refrozen_utc` and `previous_lock_sha256`). Records `environment` (`git_sha`, `git_dirty`, `python_version`, `platform`) and writes `manifest.lock.json` atomically. Under `--strict-git`, fails closed if git metadata is unavailable or the working tree is dirty.
+2. `python3 scripts/ledger.py freeze <study-dir> [--strict-git] [--force]`: Hashes `inputs/`, `study.json`, `score_study.py`, optional `run_study.py`, and all local `*.py` helper modules (outside `inputs/` and `outputs/`) to create `protocol_lock` before results exist. Refuses to overwrite an existing `manifest.lock.json` or freeze after results exist unless you pass `--force` (which records `refrozen_utc` and `previous_lock_sha256`, plus `frozen_after_results` if results already existed; `outputs/RESULTS.md` reports both). Records `environment` (`git_sha`, `git_dirty`, `python_version`, `platform`) and writes `manifest.lock.json` atomically. Under `--strict-git`, fails closed if git metadata is unavailable or the working tree is dirty.
 
 3. Run your experiment: Save per-item raw outputs to `outputs/raw_*.json` (never pre-computed averages). Compute all aggregates, denominators, and grading from scratch in `score_study.py` against `inputs/`. Fast pure-Python studies can compute directly in `score_study.py`. Note that `verify` runs `score_study.py` `1 + len(pythonhashseeds)` times in fresh isolated `/tmp` directories.
 
-4. `python3 scripts/ledger.py verify <study-dir> [--strict-git] [--timeout SECONDS] [--check]`: Checks symlinks, `inputs/` SHA-256s, local `consumed_artifacts` pins, `protocol_lock` (including unpinned post-freeze `*.py` files), stubs, path leaks (absolute prefixes and `../` traversals), and optional `max_non_ascii_bytes`. Copies `<study-dir>` into a fresh `/tmp` directory per run (parent + every `PYTHONHASHSEED`) and executes `score_study.py` with `python -I`, a minimal allowlisted environment, and a positive `--timeout` (default `300`s). Validates `verdict` and declared `arms`, pins `outputs/raw_*` and verified protocol hashes from the `/tmp` snapshot, and checks `RESULTS.md` against `max_non_ascii_bytes`. In default mode, writes `outputs/score.json`, `manifest.lock.json`, and `outputs/RESULTS.md` atomically. With `--check`, stays read-only and fails if any of those three committed files is missing or stale.
+4. `python3 scripts/ledger.py verify <study-dir> [--strict-git] [--timeout SECONDS] [--check]`: Checks symlinks, `inputs/` SHA-256s, local `consumed_artifacts` pins, `protocol_lock` (including unpinned post-freeze `*.py` files), stubs, path leaks (absolute prefixes and `../` traversals), and optional `max_non_ascii_bytes`. Copies `<study-dir>` into a fresh `/tmp` directory per run (parent + every `PYTHONHASHSEED`) and executes `score_study.py` with `python -I`, a minimal allowlisted environment, and a positive `--timeout` (default `300`s). Because `-I` removes the script folder from the import path, a scorer that imports a local helper module must first run `sys.path.insert(0, str(Path(__file__).resolve().parent))`. Validates `verdict` and declared `arms`, pins `outputs/raw_*` and verified protocol hashes from the `/tmp` snapshot, and checks `RESULTS.md` against `max_non_ascii_bytes`. In default mode, writes `outputs/score.json`, `manifest.lock.json`, and `outputs/RESULTS.md` atomically. With `--check`, stays read-only and fails if any of those three committed files is missing or stale.
 
-5. `python3 scripts/ledger.py index --root <experiments-dir> --out <experiments-dir>/TOPICS_INDEX.md --verify [--emit-topic-lineage] [--check]`: Scans canonical studies and checks `topic.json` and `study.json` schemas, duplicate topic or study IDs, verified `manifest.lock.json` (`determinism.status == "PASS"` and `outputs/score.json` matching `canonical_sha256`), verdicts, cross-study `lineage` IDs, upstream and downstream `consumed_artifacts[].sha256`, and lineage cycles. Writes `TOPICS_INDEX.md` atomically with a flat, topologically ordered Mermaid topic DAG (no `subgraph`). Above 30 studies, omit the inline study graph and use `--emit-topic-lineage`. With `--check`, stays read-only and fails if committed `TOPICS_INDEX.md` or `<topic>/LINEAGE.md` is missing or stale.
+5. `python3 scripts/ledger.py index --root <experiments-dir> --out <experiments-dir>/TOPICS_INDEX.md --verify [--emit-topic-lineage] [--check]`: Scans canonical studies and checks `topic.json` and `study.json` schemas, duplicate topic or study IDs, verified `manifest.lock.json` (`determinism.status == "PASS"` and `outputs/score.json` matching `canonical_sha256`), verdicts, cross-study `lineage` IDs, upstream and downstream `consumed_artifacts[].sha256`, and lineage cycles. Writes `TOPICS_INDEX.md` atomically with a flat, topologically ordered Mermaid topic DAG (no `subgraph`). Above 30 studies, omit the inline study graph and use `--emit-topic-lineage`. With `--check`, stays read-only and fails if committed `TOPICS_INDEX.md` or `<topic>/LINEAGE.md` is missing or stale. `--root` must be the folder that contains the topics, not a topic or study folder.
 
 ## 4. Common `verify` failures
 

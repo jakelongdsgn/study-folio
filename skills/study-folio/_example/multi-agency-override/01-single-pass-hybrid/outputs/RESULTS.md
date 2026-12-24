@@ -4,7 +4,9 @@
 - **Verdict:** **PARTIAL**
 - **Question:** On multi-agency regulatory scenarios where missing any interacting cross-file override causes compliance failure, does arm_hybrid_single_pass match arm_gold_mcp All-of-N Decision Accuracy at arm_prose end-to-end latency?
 - **Determinism:** `PASS` (`1` unique hash across `6` seeds + parent; `outputs/score.json` SHA-256 `99acfa87db7931c8`)
-- **Environment:** Python `3.11.2`, `Linux-6.12.105+-x86_64-with-glibc2.36`, git `untracked-local` (dirty=`False`)
+- **Environment:** Python `3.12.3`, `Linux-7.2.15-76070215-generic-x86_64-with-glibc2.39`, git `untracked-local` (dirty=`False`)
+- **Re-frozen:** `2026-12-24T03:43:39Z` with `--force` (previous lock SHA-256 `cb74d830bbb36361`)
+- **Warning:** The protocol was frozen with `--force` after results already existed.
 - **Triggered Branch:** `branch_close_opt_in`
 
 ## Arms
@@ -44,7 +46,7 @@
 | File | SHA-256 (prefix) |
 | :--- | :--- |
 | `score_study.py` (protocol_lock) | `e28b2a5c016fee4e` |
-| `study.json` (protocol_lock) | `ba4bc22744b9a471` |
+| `study.json` (protocol_lock) | `e538e5ded9cbc9de` |
 | `inputs/ground_truth.json` (1369 B) | `8610307d764f1289` |
 | `inputs/queries.json` (1405 B) | `b158b9ba1b209bb6` |
 | `outputs/raw_results.json` (14199 B, raw) | `5e9f28ac0dc39b1a` |

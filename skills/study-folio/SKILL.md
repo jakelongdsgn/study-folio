@@ -8,7 +8,7 @@ description: >-
   update a TOPICS_INDEX.md experiment portfolio.
 license: MIT
 metadata:
-  version: "0.3.4"
+  version: "0.4.0"
 ---
 
 # study-folio
@@ -48,8 +48,8 @@ Before you create canonical study files or run `freeze`, confirm five short ques
 Follow the `Next:` hints printed by `scripts/ledger.py` at each step:
 
 1. **Scaffold:** Run `python3 scripts/ledger.py init <topic-slug> <NN>-<study-slug> --question "..." --arms arm_baseline,arm_treatment [--parent <topic>/01] [--root <dir>]`. This creates `topic.json` only if missing and copies `_template/01-study-slug/score_study.py` verbatim.
-2. **Configure:** Add frozen data files to `inputs/`, set exact thresholds in `study.json["gates"]`, and adapt `score_study.py` to grade per-item records from scratch.
-3. **Freeze:** Run `python3 scripts/ledger.py freeze <study-dir> [--strict-git] [--force]` before results exist. This pins `inputs/`, `study.json`, `score_study.py`, optional `run_study.py`, and local `*.py` helper modules in `manifest.lock.json` (use `--force` only for intentional re-freezes).
+2. **Configure:** Add frozen data files to `inputs/`, set exact thresholds in `study.json["gates"]`, and adapt `score_study.py` to grade per-item records from scratch. The starter scorer treats the first arm as the baseline. It returns `PASS` only if the best other arm reaches `min_primary_score` and gains at least `min_gain_vs_baseline` over the baseline (`0.0` allows a tie). If you use the starter scorer with `inputs/ground_truth.json`, write it as `{"entries": [{"id": "1", "expected": "A"}]}`.
+3. **Freeze:** Run `python3 scripts/ledger.py freeze <study-dir> [--strict-git] [--force]` before results exist. This pins `inputs/`, `study.json`, `score_study.py`, optional `run_study.py`, and local `*.py` helper modules in `manifest.lock.json` (use `--force` only for intentional re-freezes, which `outputs/RESULTS.md` then reports).
 4. **Run arms:** Execute your experiment (or `run_study.py`) and save per-item raw records to `outputs/raw_results.json`, never pre-computed averages:
 
 ```json

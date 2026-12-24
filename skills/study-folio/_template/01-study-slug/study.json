@@ -15,6 +15,7 @@
     "arm_treatment"
   ],
   "gates": {
-    "min_primary_score": 0.8
+    "min_primary_score": 0.8,
+    "min_gain_vs_baseline": 0.0
   }
 }
