@@ -44,7 +44,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, TypeGuard
 
-__version__ = "0.3.4"
+__version__ = "0.4.0"
 SCHEMA_VERSION = "0.1"
 VALID_VERDICTS: frozenset[str] = frozenset({"PASS", "FAIL", "PARTIAL", "FALSIFIED", "INCONCLUSIVE"})
 RESERVED_TOPIC_SLUGS: frozenset[str] = frozenset({"scratch", "_standards", "_template", "_example"})
@@ -163,6 +163,10 @@ Expects per-item raw records in outputs/raw_results.json (never pre-computed ave
   }
 If inputs/ground_truth.json exists ({"entries": [{"id": "...", "expected": "..."}]}),
 expected labels and item completeness are checked against the frozen ground truth.
+
+The first arm in study.json["arms"] is the baseline. PASS requires the best other arm to
+reach gates.min_primary_score and to beat the baseline by at least
+gates.min_gain_vs_baseline (0.0 means "at least as good as the baseline").
 """
 
 from __future__ import annotations
@@ -201,6 +205,11 @@ def score_study(study_dir: Path, study: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(arms_raw, dict) or not arms_raw:
         raise ValueError("outputs/raw_results.json['arms'] must be a non-empty object.")
 
+    declared_arms = [str(a) for a in study.get("arms") or []]
+    baseline_arm = declared_arms[0] if len(declared_arms) > 1 else None
+    if baseline_arm is not None and baseline_arm not in arms_raw:
+        raise ValueError(f"Baseline arm '{baseline_arm}' is missing from outputs/raw_results.json['arms'].")
+
     arms_scores: dict[str, dict[str, Any]] = {}
     counts: set[int] = set()
     for arm_name in sorted(arms_raw.keys()):
@@ -209,6 +218,9 @@ def score_study(study_dir: Path, study: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(
                 f"Arm '{arm_name}' must contain a non-empty list of per-item records (not pre-averaged metrics)."
             )
+        record_ids = [str(r["id"]) for r in records if "id" in r]
+        if len(record_ids) != len(set(record_ids)):
+            raise ValueError(f"Arm '{arm_name}' contains duplicate item IDs.")
         if gt_map is not None:
             seen_ids = {str(r["id"]) for r in records}
             if seen_ids != set(gt_map.keys()):
@@ -231,25 +243,30 @@ def score_study(study_dir: Path, study: dict[str, Any]) -> dict[str, Any]:
     if len(counts) != 1:
         raise ValueError(f"Mismatched item counts across arms: {sorted(counts)}")
 
+    candidates = sorted(a for a in arms_scores if a != baseline_arm)
+    if not candidates:
+        raise ValueError("outputs/raw_results.json['arms'] has no arm to compare with the baseline.")
     best_arm = max(
-        sorted(arms_scores.keys()),
+        candidates,
         key=lambda k: arms_scores[k]["primary_score"],
     )
     best_score = arms_scores[best_arm]["primary_score"]
-    primary_pass = best_score >= min_score
+    derived: dict[str, Any] = {"best_arm": best_arm, "best_primary_score": best_score}
+    gates = {"min_primary_score_pass": best_score >= min_score}
+    if baseline_arm is not None:
+        min_gain = float(study.get("gates", {}).get("min_gain_vs_baseline", 0.0))
+        gain = round(best_score - arms_scores[baseline_arm]["primary_score"], 4)
+        derived["baseline_arm"] = baseline_arm
+        derived["gain_vs_baseline"] = gain
+        gates["min_gain_vs_baseline_pass"] = gain >= min_gain
 
     return {
         "schema_version": study["schema_version"],
         "study_id": study["study_id"],
         "arms": arms_scores,
-        "derived_metrics": {
-            "best_arm": best_arm,
-            "best_primary_score": best_score,
-        },
-        "gates": {
-            "min_primary_score_pass": primary_pass,
-        },
-        "verdict": "PASS" if primary_pass else "FAIL",
+        "derived_metrics": derived,
+        "gates": gates,
+        "verdict": "PASS" if all(gates.values()) else "FAIL",
     }
 
 
@@ -839,6 +856,8 @@ def cmd_init(args: argparse.Namespace) -> int:
         "arms": arms,
         "gates": {"min_primary_score": 0.8},
     }
+    if len(arms) > 1:
+        study_payload["gates"]["min_gain_vs_baseline"] = 0.0
     if parents:
         study_payload["lineage"] = {
             "parent_studies": parents,
@@ -856,7 +875,7 @@ def cmd_init(args: argparse.Namespace) -> int:
 
     cli_hint = ledger_cli_cmd()
     try:
-        study_hint = study_dir.relative_to(Path.cwd().resolve()).as_posix()
+        study_hint = study_dir.resolve().relative_to(Path.cwd().resolve()).as_posix()
     except ValueError:
         study_hint = f"{topic_slug}/{study_dir_name}"
     atomic_write_text(
@@ -904,6 +923,15 @@ def _existing_result_artifacts(study_dir: Path) -> list[str]:
     return found
 
 
+def _lock_records_results(lock_path: Path) -> bool:
+    """Return True if a lockfile shows that results existed before it is replaced."""
+    try:
+        lock = load_json(lock_path)
+    except (OSError, UnicodeDecodeError, ValueError):
+        return False
+    return isinstance(lock, dict) and bool(lock.get("frozen_after_results") or lock.get("verified_hashes"))
+
+
 def cmd_freeze(args: argparse.Namespace) -> int:
     """Hash inputs/ and protocol files into manifest.lock.json."""
     study_dir = args.study_dir.resolve()
@@ -928,6 +956,7 @@ def cmd_freeze(args: argparse.Namespace) -> int:
 
     force = bool(getattr(args, "force", False))
     previous_lock_sha: str | None = None
+    previous_lock_had_results = False
     if lock_path.is_file():
         if not force:
             sys.stderr.write(
@@ -936,6 +965,7 @@ def cmd_freeze(args: argparse.Namespace) -> int:
             )
             return 1
         previous_lock_sha = sha256_file(lock_path)
+        previous_lock_had_results = _lock_records_results(lock_path)
 
     existing_results = _existing_result_artifacts(study_dir)
     if existing_results and not force:
@@ -1012,6 +1042,8 @@ def cmd_freeze(args: argparse.Namespace) -> int:
     if previous_lock_sha is not None:
         lock_payload["refrozen_utc"] = now_utc
         lock_payload["previous_lock_sha256"] = previous_lock_sha
+    if existing_results or previous_lock_had_results:
+        lock_payload["frozen_after_results"] = True
 
     atomic_write_bytes(lock_path, canonical_json_bytes(lock_payload))
     print(
@@ -1246,6 +1278,13 @@ def render_results_md(
     ]
     if env.get("git_dirty"):
         lines.append("- **Warning:** Git working tree was dirty at freeze time (`git_dirty=True`).")
+    if lock.get("previous_lock_sha256"):
+        lines.append(
+            f"- **Re-frozen:** `{escape_md_cell(str(lock.get('refrozen_utc', 'unknown')))}` with `--force` "
+            f"(previous lock SHA-256 `{escape_md_cell(str(lock['previous_lock_sha256'])[:16])}`)"
+        )
+    if lock.get("frozen_after_results"):
+        lines.append("- **Warning:** The protocol was frozen with `--force` after results already existed.")
     if "triggered_branch" in score:
         lines.append(f"- **Triggered Branch:** `{escape_md_cell(str(score['triggered_branch']))}`")
 
@@ -2341,6 +2380,13 @@ def cmd_index(args: argparse.Namespace) -> int:
     if not root.is_dir():
         sys.stderr.write(f"ERROR: Experiments root directory does not exist: {root}\n")
         return 2
+    for marker, kind in (("study.json", "study"), ("topic.json", "topic")):
+        if (root / marker).is_file():
+            sys.stderr.write(
+                f"ERROR: --root points at a {kind} directory ({root}); "
+                "use the experiments root that contains the topic folders\n"
+            )
+            return 2
 
     scan = scan_portfolio(root)
     for advisory in scan.advisories:
@@ -2361,7 +2407,7 @@ def cmd_index(args: argparse.Namespace) -> int:
     if check_only:
         check_errors: list[str] = []
         index_target = args.out.resolve() if args.out is not None else (root / "TOPICS_INDEX.md")
-        if args.out is not None or index_target.exists() or index_target.is_symlink():
+        if args.out is not None or scan.topics or index_target.exists() or index_target.is_symlink():
             expected_index = render_index(
                 scan.topics, scan.study_registry, study_edges, topic_edges
             ).encode("utf-8")

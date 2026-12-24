@@ -211,6 +211,27 @@ class TestGuardLedgerUnit(unittest.TestCase):
             (other / "study.json").write_text('{"foo": 1}', encoding="utf-8")
             self.assertEqual(guard_ledger.evaluate_path(other / "outputs" / "score.json"), {})
 
+    def _verified_study(self, root: Path) -> Path:
+        study = root / "topic" / "01"
+        (study / "inputs").mkdir(parents=True)
+        (study / "inputs" / "queries.json").write_text("{}", encoding="utf-8")
+        (root / "topic" / "topic.json").write_text(
+            json.dumps({"schema_version": "0.1", "topic": "topic"}), encoding="utf-8"
+        )
+        _write_study(
+            study,
+            study_json={"schema_version": "0.1", "study_id": "topic/01"},
+            lock_json={"schema_version": "0.1", "protocol_lock": {}, "determinism": {"status": "PASS"}},
+        )
+        (study / "outputs" / "score.json").write_text("{}", encoding="utf-8")
+        return study
+
+    def _assert_commands(self, cwd: Path, expected: str | None, commands: tuple[str, ...]) -> None:
+        for cmd in commands:
+            with self.subTest(cmd=cmd):
+                res = guard_ledger.evaluate_command(cmd, cwd, [cwd])
+                self.assertEqual(res.get("decision"), expected)
+
     def test_run_command_guard_rules(self) -> None:
         deny_cmds = (
             "echo '{}' > outputs/score.json",
@@ -224,8 +245,6 @@ class TestGuardLedgerUnit(unittest.TestCase):
             "python3 - <<'EOF'\nopen('outputs/score.json', 'w').write('{}')\nEOF",
             "python3 <<'EOF'\nopen('outputs/score.json', 'w').write('{}')\nEOF",
         )
-        for cmd in deny_cmds:
-            self.assertEqual(guard_ledger.evaluate_command(cmd).get("decision"), "deny", cmd)
 
         ask_cmds = (
             "python3 ledger.py freeze topic/01 --force",
@@ -239,8 +258,6 @@ class TestGuardLedgerUnit(unittest.TestCase):
             "echo '{}' > outputs/raw_results.json",
             "python3 <<'EOF'\nopen('study.json', 'w').write('{}')\nEOF",
         )
-        for cmd in ask_cmds:
-            self.assertEqual(guard_ledger.evaluate_command(cmd).get("decision"), "force_ask", cmd)
 
         safe = (
             "python3 skills/study-folio/scripts/ledger.py verify topic/01",
@@ -252,8 +269,115 @@ class TestGuardLedgerUnit(unittest.TestCase):
             "python3 -m unittest discover -s tests -v",
             "git status --short",
         )
-        for cmd in safe:
-            self.assertEqual(guard_ledger.evaluate_command(cmd), {}, cmd)
+        with tempfile.TemporaryDirectory() as td:
+            study = self._verified_study(Path(td).resolve())
+            self._assert_commands(study, "deny", deny_cmds)
+            self._assert_commands(study, "force_ask", ask_cmds)
+            self._assert_commands(study, None, safe)
+
+    def test_commands_that_only_read_protected_files_are_allowed(self) -> None:
+        allowed = (
+            "cat outputs/RESULTS.md > /tmp/r.md",
+            "cp outputs/score.json /tmp/backup.json",
+            "cat outputs/score.json | jq '.x > 1'",
+            "grep '>' outputs/RESULTS.md",
+            "python3 ledger.py verify . 2>&1 | tee verify.log; cat outputs/RESULTS.md",
+            "rm old.txt && cat outputs/RESULTS.md",
+            "python3 - <<'EOF'\nimport json\nprint(json.load(open('outputs/score.json')))\nEOF",
+            "python3 -c \"d = open('outputs/score.json').read(); open('/tmp/o', 'w').write(d)\"",
+            "git commit -m 'explain RESULTS.md' -m 'Co-Authored-By: Claude <noreply@anthropic.com>'",
+            "git commit -m 'fix -> update outputs/score.json'",
+            "git commit -m \"$(cat <<'EOF'\nit's \"rm outputs/score.json\" > outputs/score.json\nC <a@b.c>\nEOF\n)\"",
+            "git rm --cached outputs/score.json",
+            "mkdir -p scratch/t/outputs; echo x > scratch/t/outputs/score.json",
+            "for f in *.tmp; do rm $f; done",
+            "study-folio freeze . && git push --force",
+            "git commit -m 'study-folio: document freeze --force'",
+            "echo 'unterminated > outputs/score.json",
+            'tmp=$(mktemp -d); cp outputs/score.json "$tmp/"; echo x > "$tmp/outputs/score.json"',
+            'd=$(mktemp -d); cp -r inputs "$d/"',
+            'jq . outputs/score.json > "$SF_UNSET_DIR/score.json"',
+            'cp inputs/queries.json "$SF_UNSET_DIR/"',
+            "python3 -c \"d = open('study.json').read(); perform(d); df.rename(columns={})\"",
+            "node -e \"const d = require('./study.json'); confirm(d)\"",
+            "cp -r outputs /tmp/outputs-backup",
+            "mv /tmp/new.txt .",
+        )
+        with tempfile.TemporaryDirectory() as td:
+            self._assert_commands(self._verified_study(Path(td).resolve()), None, allowed)
+
+    def test_commands_that_write_protected_files_are_caught(self) -> None:
+        deny_cmds = (
+            'echo x > "outputs/score.json"',
+            "echo x 2>/dev/null >| outputs/score.json",
+            "echo x | tee -a outputs/RESULTS.md",
+            "cp /tmp/score.json outputs/",
+            "mv outputs/score.json /tmp/x",
+            "S=outputs; echo x > $S/score.json",
+            "for f in outputs/score.json; do rm $f; done",
+            "rm outputs/*.md outputs/score.json",
+            "bash -c 'rm outputs/score.json'",
+            "bash <<'EOF'\nrm outputs/score.json\nEOF",
+            "echo \"$(rm outputs/score.json)\"",
+            "(cd /tmp && ls) && rm outputs/score.json",
+            "D=$(pwd); echo x > $D/outputs/score.json",
+            "cd .. && echo x > $SF_UNSET/outputs/score.json",
+            "sudo -u bob rm outputs/score.json",
+            "timeout -s KILL 10 rm outputs/score.json",
+            "echo x | xargs -I {} rm outputs/score.json",
+            "(( mask = 1 << 3 ))\nrm outputs/score.json",
+            "sudo rm -f manifest.lock.json",
+            "git rm outputs/score.json",
+            "cat > outputs/score.json <<'EOF'\n{}\nEOF",
+            "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: outputs/score.json\n@@\n-a\n+b\n*** End Patch\nEOF",
+        )
+        ask_cmds = (
+            "cd inputs && rm queries.json",
+            "cd inputs && sed -i s/a/b/ queries.json",
+            "cd inputs && echo '{}' > queries.json",
+            "rm -rf inputs",
+            "rm inputs/*",
+            "cp /tmp/new.json inputs",
+            "perl -pi -e 's/0.8/0.1/' study.json",
+            "python3 -c \"p = 'outputs/score.json'; open(p, 'w').write('x')\"",
+            "bash -c 'study-folio freeze . --force'",
+            "uv run --with numpy python -c \"open('study.json', 'w')\"",
+            "rm -rf outputs",
+            "mv outputs/ outputs.bak",
+            "rm -rf ../01",
+            "rm -rf ../../topic",
+        )
+        with tempfile.TemporaryDirectory() as td:
+            study = self._verified_study(Path(td).resolve())
+            self._assert_commands(study, "deny", deny_cmds)
+            self._assert_commands(study, "force_ask", ask_cmds)
+
+    def test_unreadable_folder_does_not_crash(self) -> None:
+        with mock.patch.object(Path, "is_file", side_effect=PermissionError(13, "denied")):
+            self.assertEqual(guard_ledger.evaluate_path(Path("/locked/outputs/score.json")), {})
+
+    def test_commands_in_unrelated_repos_are_ignored(self) -> None:
+        allowed = (
+            "echo x > outputs/score.json",
+            "jq .total score.json > /tmp/t.txt",
+            "rm results.md lineage.md",
+            "python train.py --data inputs/x.csv > train.log",
+            "cp inputs/sample.json inputs/copy.json",
+            "sed -i s/a/b/ study.json",
+        )
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td).resolve()
+            (repo / "inputs").mkdir()
+            (repo / "outputs").mkdir()
+            self._assert_commands(repo, None, allowed)
+
+    def test_antigravity_command_uses_its_cwd_argument(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve()
+            study = self._verified_study(root)
+            call = {"name": "run_command", "args": {"CommandLine": "rm outputs/score.json", "Cwd": str(study)}}
+            _, res = guard_ledger.evaluate_payload({"workspacePaths": [str(root)], "toolCall": call})
+            self.assertEqual(res.get("decision"), "deny")
 
     def test_missing_ledger_path_falls_back_to_cli_or_uvx(self) -> None:
         with tempfile.TemporaryDirectory() as td:

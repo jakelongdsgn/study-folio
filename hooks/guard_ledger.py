@@ -18,23 +18,24 @@ File-edit rules:
                ``"deny"`` for Codex CLI.)
 
 Command-execution rules (run_command / Bash):
-  - deny:      mutating shell commands targeting auto-generated ledger outputs
-               (score.json, RESULTS.md, manifest.lock.json, TOPICS_INDEX.md,
-               LINEAGE.md).
-  - force_ask: `ledger.py`/`study-folio`/`python -m study_folio` `freeze --force`
-               or mutating shell commands targeting study.json, inputs/,
-               score_study.py, run_study.py, or raw_*.json.
+  - The shell reader below lists the files a command writes, moves, or deletes. Each
+    one gets the file-edit rules above, so reads and unrelated repos are unaffected.
+  - force_ask: `ledger.py`/`study-folio`/`python -m study_folio` `freeze --force`, or
+               an inline script that writes files and names a protected path.
 """
 
 from __future__ import annotations
 
 import argparse
+import glob
+import itertools
 import json
 import os
 import re
 import shutil
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -77,32 +78,6 @@ INDEX_SKIP_DIRS: frozenset[str] = frozenset({"scratch", "_standards", "_template
 TOPICS_INDEX_HEADER = "# Experiments Portfolio Index (Auto-Generated)"
 DECISION_PRIORITY: dict[str, int] = {"": 0, "allow": 0, "ask": 1, "force_ask": 2, "deny": 3}
 
-HARMLESS_REDIRECT_RE = re.compile(
-    r"(?:^|(?<=[\s;|&]))\d*(?:>&\d+|>\s*(?:/dev/null|nul)\b)",
-    re.IGNORECASE,
-)
-DENY_CMD_TARGET_RE = re.compile(
-    r"(?:^|[\s\"'/\\=])(?:score\.json|results\.md|manifest\.lock\.json|topics_index\.md|lineage\.md)"
-    r"(?:$|[\s\"';|&)])",
-    re.IGNORECASE,
-)
-ASK_CMD_TARGET_RE = re.compile(
-    r"(?:(?:^|[\s\"'/\\=])(?:study\.json|score_study\.py|run_study\.py|raw_[^/\s\\\"']+\.json)"
-    r"(?:$|[\s\"';|&)])|inputs[/\\])",
-    re.IGNORECASE,
-)
-MUTATING_CMD_RE = re.compile(
-    r"(?:>>?|\btee\b|\bsed\s+[^|;&\n]*-(?:[a-zA-Z]*i|-in-place)\b|\brm\b|\bmv\b|\bcp\b|"
-    r"\btruncate\b|\bperl\s+[^|;&\n]*-i\b|\bdel\b|\berase\b|\bremove-item\b|\bset-content\b|"
-    r"\bout-file\b|\bapply_patch\b|"
-    r"\bpython(?:\d+(?:\.\d+)?)?\s+(?:(?:-[A-Za-z]+\s+)*-c\b|(?:-\s*)?<<)|"
-    r"\bpy\s+(?:-\d+(?:\.\d+)?\s+)*(?:-[A-Za-z]+\s+)*-c\b|\bnode\s+-e\b)",
-    re.IGNORECASE,
-)
-LEDGER_FREEZE_FORCE_RE = re.compile(
-    r"(?:ledger\.py|study[-_]folio)\b.*(?:\bfreeze\b.*--force\b|--force\b.*\bfreeze\b)",
-    re.IGNORECASE | re.DOTALL,
-)
 CODEX_PATCH_HEADER_RE = re.compile(
     r"^\*\*\*\s+(?:Add File|Update File|Delete File|Move to):\s*(.+?)\s*$",
     re.MULTILINE,
@@ -114,9 +89,9 @@ UNIFIED_DIFF_HEADER_RE = re.compile(
 
 
 def _load_json_dict(path: Path) -> dict[str, Any] | None:
-    if not path.is_file():
-        return None
     try:
+        if not path.is_file():
+            return None
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, ValueError):
         return None
@@ -324,37 +299,517 @@ def evaluate_path(target: Path, workspace_roots: Sequence[Path] | None = None) -
     return {}
 
 
-def evaluate_command(command: str) -> dict[str, str]:
-    """Evaluate a run_command shell string and prompt on risky ledger operations."""
+# ---------------------------------------------------------------------------
+# Shell reader: list the files a command writes, moves, or deletes.
+# It covers the commands agents normally use. It is not a full shell parser and
+# does not try to defeat deliberate evasion.
+# ---------------------------------------------------------------------------
+
+MAX_DEPTH = 12
+MAX_EXPANSIONS = 200
+UNKNOWN = "\x01"  # stands for the value of a variable or substitution the reader cannot resolve
+
+ASSIGNMENT_RE = re.compile(r"^([A-Za-z_]\w*)=(.*)$", re.DOTALL)
+VARIABLE_RE = re.compile(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))")
+PYTHON_RE = re.compile(r"^(?:python|pypy)[\d.]*$|^py$")
+LEDGER_WORD_RE = re.compile(r"(?:^|[/\\])ledger\.py$|(?:^|[/\\])study[-_]folio(?:\.exe)?$", re.IGNORECASE)
+
+SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh"})
+SCRIPT_RUNNERS = frozenset({"node", "ruby", "perl"})
+KEYWORDS = frozenset({"then", "do", "else", "elif", "if", "while", "until", "{", "}", "!", "time"})
+# Commands that run another command, with their options that take a separate value.
+WRAPPERS: dict[str, frozenset[str]] = {
+    "sudo": frozenset({"-u", "-g", "-h", "-p", "-C", "--user", "--group"}),
+    "env": frozenset({"-u", "-C", "--unset", "--chdir"}),
+    "timeout": frozenset({"-s", "-k", "--signal", "--kill-after"}),
+    "nice": frozenset({"-n"}),
+    "xargs": frozenset({"-I", "-n", "-P", "-L", "-d", "-a", "-s", "-E"}),
+    "uv": frozenset({"--with", "--python", "-p", "--group", "--extra", "--directory", "--project", "--env-file"}),
+    **dict.fromkeys(("command", "nohup", "exec", "builtin", "poetry"), frozenset()),
+}
+# Every operand of these commands is written or removed.
+WRITE_ALL = frozenset({
+    "rm", "unlink", "shred", "truncate", "tee", "mv", "move", "move-item",
+    "del", "erase", "remove-item", "set-content", "add-content", "clear-content", "out-file",
+})  # fmt: skip
+# Only the last operand of these commands is written.
+WRITE_LAST = frozenset({"cp", "copy", "copy-item", "install", "rsync", "ln", "mv", "move", "move-item"})
+
+_STRING = r"""(?:[rbfuRBFU]{0,2})(?:'([^'\n]*)'|"([^"\n]*)")"""
+_WRITE_MODE = r"""(?:mode\s*=\s*)?['"][rbtU]*[wax+][bt+]*['"]"""
+_WRITE_METHOD = r"\.\s*(?:write_text|write_bytes|unlink|touch|rename|replace)\s*\("
+CODE_LITERAL_RE = re.compile(_STRING)
+CODE_DIRECT_WRITE_RES = (
+    re.compile(rf"open\(\s*{_STRING}\s*,\s*{_WRITE_MODE}"),
+    re.compile(rf"Path\(\s*{_STRING}\s*\)\s*(?:{_WRITE_METHOD}|\.\s*open\(\s*{_WRITE_MODE})"),
+    re.compile(rf"(?:os\.(?:remove|unlink|truncate)|writeFile(?:Sync)?|unlinkSync)\(\s*{_STRING}"),
+)
+CODE_ANY_WRITE_RE = re.compile(
+    rf"open\([^\n]*?,\s*{_WRITE_MODE}|\.open\(\s*{_WRITE_MODE}|\.(?:write_text|write_bytes|unlink)\s*\(|"
+    r"os\.(?:remove|unlink|rename|replace|truncate)\s*\(|shutil\.(?:copy\w*|move|rmtree)\s*\(|"
+    r"\b(?:writeFile|appendFile|unlink|copyFile)(?:Sync)?\s*\(|\b(?:renameSync|rmSync|fs\.rename|fs\.rm)\s*\("
+)
+
+
+@dataclass
+class ShellCommand:
+    """One simple command: its words, redirect targets, stdin text, and nested commands."""
+
+    words: list[str] = field(default_factory=list)
+    redirects: list[str] = field(default_factory=list)
+    stdin: list[str] = field(default_factory=list)
+    nested: list[list[ShellCommand | str]] = field(default_factory=list)
+
+    def __bool__(self) -> bool:
+        return bool(self.words or self.redirects or self.stdin or self.nested)
+
+
+@dataclass
+class Effects:
+    """What a command does that the guard cares about."""
+
+    writes: list[Path] = field(default_factory=list)
+    # Paths named by an inline script that writes somewhere the reader cannot pin down.
+    possible_writes: list[Path] = field(default_factory=list)
+    # Operands of rm and mv, which may be folders that hold protected files.
+    removed: list[Path] = field(default_factory=list)
+    patches: list[tuple[str, Path]] = field(default_factory=list)
+    force_freeze: bool = False
+
+
+class _Reader:
+    """Split shell text into simple commands. "(" and ")" are kept as strings."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.pos = 0
+
+    def read(self, in_substitution: bool = False) -> list[ShellCommand | str]:
+        items: list[ShellCommand | str] = []
+        cur = ShellCommand()
+        word: str | None = None
+        redirect: str | None = None
+        heredocs: list[tuple[ShellCommand, str, bool]] = []
+        depth = 0
+        text = self.text
+
+        def end_word() -> None:
+            nonlocal word, redirect
+            if word is None:
+                return
+            if redirect is None:
+                cur.words.append(word)
+            elif redirect == ">":
+                cur.redirects.append(word)
+            elif redirect == "<<<":
+                cur.stdin.append(word)
+            elif redirect in ("<<", "<<-"):
+                heredocs.append((cur, word, redirect == "<<-"))
+            word = redirect = None
+
+        def end_command() -> None:
+            nonlocal cur, redirect
+            end_word()
+            redirect = None
+            if cur:
+                items.append(cur)
+            cur = ShellCommand()
+
+        while self.pos < len(text):
+            ch = text[self.pos]
+            nxt = text[self.pos + 1 : self.pos + 2]
+            if ch == "\\":
+                if nxt == "\n":
+                    self.pos += 2
+                elif nxt and nxt in " \t\"'`$\\;&|<>()*?#~":
+                    word = (word or "") + nxt
+                    self.pos += 2
+                else:  # keep Windows path separators
+                    word = (word or "") + ch
+                    self.pos += 1
+            elif ch == "'":
+                end = text.find("'", self.pos + 1)
+                end = len(text) if end < 0 else end
+                word = (word or "") + text[self.pos + 1 : end]
+                self.pos = end + 1
+            elif ch == '"':
+                self.pos += 1
+                word = (word or "") + self._double_quoted(cur)
+            elif ch == "$" or ch == "`":
+                word = (word or "") + self._dollar_or_backtick(cur)
+            elif ch in " \t\r":
+                end_word()
+                self.pos += 1
+            elif ch == "#" and word is None:
+                end = text.find("\n", self.pos)
+                self.pos = len(text) if end < 0 else end
+            elif ch == "\n":
+                end_command()
+                self.pos += 1
+                for owner, delimiter, strip_tabs in heredocs:
+                    owner.stdin.append(self._heredoc_body(delimiter, strip_tabs))
+                heredocs.clear()
+            elif text.startswith("&>", self.pos):
+                end_word()
+                redirect = ">"
+                self.pos += 3 if text.startswith("&>>", self.pos) else 2
+            elif ch == ">":
+                if word is not None and word.isdigit():
+                    word = None  # file descriptor prefix
+                end_word()
+                self.pos += 1
+                if text[self.pos : self.pos + 1] in (">", "|"):
+                    self.pos += 1
+                duplicate = re.compile(r"&(?:\d+|-)").match(text, self.pos)
+                if duplicate:
+                    self.pos = duplicate.end()
+                else:
+                    redirect = ">"
+                    if text[self.pos : self.pos + 1] == "&":
+                        self.pos += 1
+            elif ch == "<":
+                end_word()
+                redirect = next((op for op in ("<<<", "<<-", "<<") if text.startswith(op, self.pos)), "<")
+                self.pos += len(redirect)
+            elif ch in ";&|":
+                end_command()
+                self.pos += 1
+            elif ch == "(" and word is None and text.startswith("((", self.pos) and "))" in text[self.pos :]:
+                self.pos = text.index("))", self.pos) + 2  # arithmetic, not a command
+            elif ch == "(":
+                end_command()
+                items.append("(")
+                depth += 1
+                self.pos += 1
+            elif ch == ")":
+                end_command()
+                self.pos += 1
+                if depth == 0 and in_substitution:
+                    return items
+                depth = max(0, depth - 1)
+                items.append(")")
+            else:
+                word = (word or "") + ch
+                self.pos += 1
+        end_command()
+        return items
+
+    def _double_quoted(self, cur: ShellCommand) -> str:
+        out = ""
+        while self.pos < len(self.text):
+            ch = self.text[self.pos]
+            if ch == '"':
+                self.pos += 1
+                break
+            if ch == "\\" and self.text[self.pos + 1 : self.pos + 2] in ('"', "\\", "$", "`", "\n"):
+                out += self.text[self.pos + 1].replace("\n", "")
+                self.pos += 2
+            elif ch in "$`":
+                out += self._dollar_or_backtick(cur)
+            else:
+                out += ch
+                self.pos += 1
+        return out
+
+    def _dollar_or_backtick(self, cur: ShellCommand) -> str:
+        if self.text[self.pos] == "`":
+            end = self.text.find("`", self.pos + 1)
+            end = len(self.text) if end < 0 else end
+            cur.nested.append(_Reader(self.text[self.pos + 1 : end]).read())
+            self.pos = end + 1
+            return UNKNOWN
+        if self.text.startswith("$(", self.pos):
+            self.pos += 2
+            nested = self.read(in_substitution=True)
+            cur.nested.append(nested)
+            first = nested[0] if nested else None
+            if isinstance(first, ShellCommand) and first.words[:1] == ["pwd"]:
+                return "$PWD"
+            if isinstance(first, ShellCommand) and first.words[:1] == ["mktemp"]:
+                return "/__mktemp__"
+            return UNKNOWN
+        self.pos += 1
+        return "$"
+
+    def _heredoc_body(self, delimiter: str, strip_tabs: bool) -> str:
+        lines: list[str] = []
+        while self.pos < len(self.text):
+            end = self.text.find("\n", self.pos)
+            end = len(self.text) if end < 0 else end
+            line = self.text[self.pos : end]
+            self.pos = end + 1
+            if (line.lstrip("\t") if strip_tabs else line).rstrip("\r") == delimiter:
+                self.pos = end  # leave the newline so the next command starts cleanly
+                break
+            lines.append(line)
+        return "\n".join(lines)
+
+
+class _Interpreter:
+    """Walk commands in order, tracking ``cd`` and simple variables."""
+
+    def __init__(self, cwd: Path, variables: dict[str, list[str]], effects: Effects, depth: int = 0) -> None:
+        self.cwd = cwd
+        self.variables = variables
+        self.effects = effects
+        self.depth = depth
+
+    def run(self, items: list[ShellCommand | str]) -> None:
+        if self.depth > MAX_DEPTH:
+            return
+        saved: list[Path] = []
+        for item in items:
+            if item == "(":
+                saved.append(self.cwd)
+            elif item == ")":
+                if saved:
+                    self.cwd = saved.pop()
+            elif isinstance(item, ShellCommand):
+                for nested in item.nested:
+                    self._child().run(nested)
+                self._command(item)
+
+    def _child(self) -> _Interpreter:
+        return _Interpreter(self.cwd, dict(self.variables), self.effects, self.depth + 1)
+
+    def _expand(self, word: str) -> Iterator[str]:
+        names = [m.group(1) or m.group(2) for m in VARIABLE_RE.finditer(word)]
+        choices = []
+        for name in names:
+            if name == "PWD":
+                choices.append([str(self.cwd)])
+            elif name in self.variables:
+                choices.append(self.variables[name])
+            elif name in os.environ:
+                choices.append([os.environ[name]])
+            else:
+                choices.append([UNKNOWN])
+        for combo in itertools.islice(itertools.product(*choices), MAX_EXPANSIONS):
+            values = iter(combo)
+            yield VARIABLE_RE.sub(lambda _m, v=values: next(v), word)  # type: ignore[misc]
+
+    def _paths(self, word: str) -> list[Path]:
+        paths: list[Path] = []
+        for text in self._expand(word):
+            if not text or "\0" in text:
+                continue
+            if UNKNOWN in text:
+                # Search below cwd only when enough of the path is known, as in $X/outputs/score.json.
+                known_tail = [part for part in re.split(r"[/\\]", text.rsplit(UNKNOWN, 1)[1])[1:] if part]
+                if len(known_tail) < 2 or os.path.isabs(text):
+                    continue
+                text = text.replace(UNKNOWN, "*")
+            full = os.path.join(self.cwd, os.path.expanduser(text))
+            if glob.has_magic(text):
+                matches = itertools.islice(glob.iglob(full), MAX_EXPANSIONS)
+                paths.extend(Path(m) for m in matches)
+            paths.append(Path(full))
+        return paths
+
+    def _write(self, word: str) -> None:
+        self.effects.writes.extend(self._paths(word))
+
+    def _command(self, cmd: ShellCommand) -> None:
+        for target in cmd.redirects:
+            self._write(target)
+
+        words = list(cmd.words)
+        assigned: dict[str, list[str]] = {}
+        while words:
+            head = words[0]
+            match = ASSIGNMENT_RE.match(head)
+            if match:
+                assigned[match.group(1)] = list(self._expand(match.group(2)))
+                words.pop(0)
+            elif head in KEYWORDS:
+                words.pop(0)
+            elif _name(head) in WRAPPERS:
+                value_options = WRAPPERS[_name(words.pop(0))]
+                while words and (words[0].startswith("-") or words[0] == "run" or re.match(r"^\d+[smh]?$", words[0])):
+                    if words.pop(0) in value_options and words:
+                        words.pop(0)
+            else:
+                break
+        if not words:
+            self.variables.update(assigned)
+            return
+
+        name, args = _name(words[0]), words[1:]
+        if name in ("export", "local", "declare", "readonly"):
+            for arg in args:
+                match = ASSIGNMENT_RE.match(arg)
+                if match:
+                    self.variables[match.group(1)] = list(self._expand(match.group(2)))
+        elif name == "for" and len(args) >= 2 and args[1] == "in":
+            self.variables[args[0]] = [v for w in args[2:] for v in self._loop_values(w)][:MAX_EXPANSIONS] or [UNKNOWN]
+        elif name in ("cd", "pushd", "set-location"):
+            operands = _operands(args)
+            if operands:
+                self.cwd = Path(os.path.normpath((self._paths(operands[0]) or [self.cwd])[-1]))
+        elif name == "eval" or (name in SHELLS and _short_flag(args, "c")):
+            code = " ".join(args) if name == "eval" else _option_value(args, "c")
+            self._child().run(_Reader(code).read())
+        elif name in SHELLS and not _operands(args):
+            for body in cmd.stdin:
+                self._child().run(_Reader(body).read())
+        elif PYTHON_RE.match(name) or name in SCRIPT_RUNNERS:
+            self._script(name, args, cmd.stdin)
+        elif name in ("apply_patch", "patch") or (name == "git" and args[:1] == ["apply"]):
+            self.effects.patches.extend((text, self.cwd) for text in [*args, *cmd.stdin])
+        else:
+            self._file_command(name, args)
+
+        if any(LEDGER_WORD_RE.search(w) for w in words) and "freeze" in words:
+            # argparse also accepts unambiguous prefixes of --force
+            if any(len(w) > 2 and "--force".startswith(w) for w in words):
+                self.effects.force_freeze = True
+
+    def _loop_values(self, word: str) -> list[str]:
+        if glob.has_magic(word):
+            return [str(p) for p in self._paths(word)[:-1]]
+        return list(self._expand(word))
+
+    def _file_command(self, name: str, args: list[str]) -> None:
+        if name == "git" and args[:1] in (["rm"], ["mv"]) and "--cached" not in args:
+            name, args = args[0], args[1:]
+        operands = _operands(args)
+        if name in WRITE_ALL:
+            for operand in operands:
+                self._write(operand)
+            for operand in operands[:-1] if name in WRITE_LAST else operands:
+                self.effects.removed.extend(self._paths(operand))
+        if name in WRITE_LAST and operands:
+            directory = _option_value(args, "t") if _short_flag(args, "t") and name != "rsync" else ""
+            destination, sources = (directory, operands) if directory else (operands[-1], operands[:-1])
+            self._write(destination)
+            for path in self._paths(destination):
+                if path.is_dir():
+                    self.effects.writes.extend(path / s.name for src in sources for s in self._paths(src))
+        elif name == "dd":
+            for arg in args:
+                if arg.startswith("of="):
+                    self._write(arg[3:])
+        elif name == "sed" and any(re.match(r"^(?:-[A-Za-z]*i|--in-place)", a) for a in args):
+            for operand in operands:
+                self._write(operand)
+
+    def _script(self, name: str, args: list[str], stdin: list[str]) -> None:
+        if name == "perl" and any(re.match(r"^-[^MmI-]*i", a) for a in args):
+            for operand in _operands(args):
+                self._write(operand)
+        flag = "c" if PYTHON_RE.match(name) else "e"
+        if _short_flag(args, flag):
+            codes = [_option_value(args, flag)]
+        elif not [a for a in _operands(args) if a != "-"] and "-m" not in args:
+            codes = stdin
+        else:
+            return
+        for code in codes:
+            self._inline_code(code)
+
+    def _inline_code(self, code: str) -> None:
+        rest = code
+        for pattern in CODE_DIRECT_WRITE_RES:
+            for match in pattern.finditer(rest):
+                self.effects.writes.append(self.cwd / next(g for g in match.groups() if g is not None))
+            rest = pattern.sub(" ", rest)
+        if CODE_ANY_WRITE_RE.search(rest):
+            literals = [next(g for g in m.groups() if g is not None) for m in CODE_LITERAL_RE.finditer(rest)]
+            literals = [s for s in literals if s and "\0" not in s and len(s) < 512][:MAX_EXPANSIONS]
+            joined = [f"{a}/{b}" for a, b in zip(literals, literals[1:], strict=False)]
+            self.effects.possible_writes.extend(self.cwd / s for s in [*literals, *joined])
+
+
+def _name(word: str) -> str:
+    base = re.split(r"[/\\]", word)[-1].lower()
+    return base[:-4] if base.endswith(".exe") else base
+
+
+def _operands(args: list[str]) -> list[str]:
+    if "--" in args:
+        idx = args.index("--")
+        return [a for a in args[:idx] if not a.startswith("-")] + args[idx + 1 :]
+    return [a for a in args if not a.startswith("-") or a == "-"]
+
+
+def _short_flag(args: list[str], flag: str) -> bool:
+    return any(re.match(rf"^-[A-Za-z]*{flag}$", a) for a in args)
+
+
+def _option_value(args: list[str], flag: str) -> str:
+    for idx, arg in enumerate(args[:-1]):
+        if re.match(rf"^-[A-Za-z]*{flag}$", arg):
+            return args[idx + 1]
+    return ""
+
+
+def analyze_command(command: str, cwd: Path) -> Effects:
+    """Return the file effects of ``command`` when it runs in ``cwd``."""
+    effects = Effects()
+    _Interpreter(cwd, {}, effects).run(_Reader(command).read())
+    return effects
+
+
+def evaluate_command(
+    command: str, cwd: Path | None = None, workspace_roots: Sequence[Path] | None = None
+) -> dict[str, str]:
+    """Apply the file-edit rules to every file a shell command writes, moves, or deletes."""
     if not command or not command.strip():
         return {}
-    if LEDGER_FREEZE_FORCE_RE.search(command):
-        return {
+    effects = analyze_command(command, cwd if cwd is not None else Path.cwd())
+    best: dict[str, str] = {}
+    if effects.force_freeze:
+        best = {
             "decision": "force_ask",
             "reason": (
                 "Command runs `ledger.py freeze --force`, which overwrites protocol_lock. "
                 "Confirm intentional re-freeze with the user."
             ),
         }
-    cleaned = HARMLESS_REDIRECT_RE.sub(" ", command)
-    if MUTATING_CMD_RE.search(cleaned):
-        if DENY_CMD_TARGET_RE.search(cleaned):
-            return {
-                "decision": "deny",
-                "reason": (
-                    "Blocked shell mutation of auto-generated study-folio ledger output "
-                    "(score.json, RESULTS.md, manifest.lock.json, TOPICS_INDEX.md, or LINEAGE.md)."
-                ),
-            }
-        if ASK_CMD_TARGET_RE.search(cleaned):
-            return {
-                "decision": "force_ask",
-                "reason": (
-                    "Shell command appears to modify or delete a protected study-folio "
-                    "input, protocol, or verified raw output file."
-                ),
-            }
-    return {}
+    for path in effects.writes:
+        best = _stricter(best, _evaluate_written_path(path, workspace_roots))
+    for path in effects.possible_writes:
+        found = _evaluate_written_path(path, workspace_roots)
+        if found:
+            reason = f"Inline script writes files and names a protected path. {found['reason']}"
+            best = _stricter(best, {"decision": "force_ask", "reason": reason})
+    for path in effects.removed:
+        if best.get("decision") != "deny" and _holds_protected_files(path, workspace_roots):
+            reason = f"Command deletes or moves '{path.name}', which holds protected study-folio files."
+            best = _stricter(best, {"decision": "force_ask", "reason": reason})
+    for patch_text, patch_cwd in effects.patches:
+        for raw_path in extract_patch_paths(patch_text):
+            best = _stricter(best, _evaluate_written_path(patch_cwd / raw_path, workspace_roots))
+    return best
+
+
+def _holds_protected_files(path: Path, workspace_roots: Sequence[Path] | None) -> bool:
+    """Return True if a folder is a study's outputs/, a study, or a topic or portfolio with studies."""
+    folder = Path(os.path.normpath(path))
+    try:
+        if not folder.is_dir():
+            return False
+        candidates = [folder / "score.json", folder / "manifest.lock.json"]
+        for pattern in ("*/manifest.lock.json", "*/*/manifest.lock.json"):
+            candidates.extend(itertools.islice(folder.glob(pattern), MAX_EXPANSIONS))
+        return any(c.is_file() and _evaluate_written_path(c, workspace_roots) for c in candidates)
+    except OSError:
+        return False
+
+
+def _evaluate_written_path(path: Path, workspace_roots: Sequence[Path] | None) -> dict[str, str]:
+    best: dict[str, str] = {}
+    for target in _resolve_target_path(str(path), {}):
+        best = _stricter(best, evaluate_path(target, workspace_roots=workspace_roots))
+        if target.name.lower() == "inputs" and target.is_dir():
+            best = _stricter(best, evaluate_path(target / "*", workspace_roots=workspace_roots))
+    return best
+
+
+def _command_cwd(payload: dict[str, Any], override: Any = None) -> Path:
+    """Return the folder a shell command runs in (Antigravity passes it as the ``Cwd`` argument)."""
+    raw = override.strip() if isinstance(override, str) and override.strip() else "."
+    return _resolve_target_path(raw, payload)[0]
 
 
 def _extract_workspace_roots(payload: dict[str, Any]) -> list[Path]:
@@ -568,10 +1023,12 @@ def evaluate_payload(payload: dict[str, Any], client_override: str = "auto") -> 
             raise ValueError("expected Antigravity 'toolCall' object in payload")
         client = "antigravity"
         tool_name = str(tool_call.get("name", "")).strip().lower()
+        args = tool_call.get("args")
+        tool_cwd = _command_cwd(payload, args.get("Cwd") if isinstance(args, dict) else None)
         if tool_name == "run_command":
             cmd = _extract_command(payload)
             if cmd:
-                best = _stricter(best, evaluate_command(cmd))
+                best = _stricter(best, evaluate_command(cmd, tool_cwd, ws_roots))
         elif tool_name:
             for target in _extract_target_paths(payload):
                 best = _stricter(best, evaluate_path(target, workspace_roots=ws_roots))
@@ -580,7 +1037,7 @@ def evaluate_payload(payload: dict[str, Any], client_override: str = "auto") -> 
                 best = _stricter(best, evaluate_path(target, workspace_roots=ws_roots))
             cmd = _extract_command(payload)
             if cmd:
-                best = _stricter(best, evaluate_command(cmd))
+                best = _stricter(best, evaluate_command(cmd, tool_cwd, ws_roots))
         return client, format_decision(best, client)
 
     if client_override in ("claude", "codex") or (
@@ -594,7 +1051,7 @@ def evaluate_payload(payload: dict[str, Any], client_override: str = "auto") -> 
         if tool_name in SHELL_TOOL_NAMES:
             cmd = _extract_claude_codex_command(tool_input)
             if cmd:
-                best = _stricter(best, evaluate_command(cmd))
+                best = _stricter(best, evaluate_command(cmd, _command_cwd(payload), ws_roots))
         elif tool_name == "apply_patch":
             patch_text = _extract_patch_text(tool_input)
             if tool_input and not patch_text.strip():

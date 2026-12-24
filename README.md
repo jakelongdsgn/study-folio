@@ -36,6 +36,9 @@ pipx install study-folio
 # 1. Scaffold a topic and study (optional: add reference files under inputs/)
 uvx study-folio init --root experiments --question "Does concise prompting improve exact-match accuracy?" --arms baseline,concise prompt-ab 01-concise
 
+# The first arm is the baseline. PASS needs the best other arm to reach min_primary_score
+# and gain at least min_gain_vs_baseline (default 0.0 allows a tie). Edit both in study.json.
+
 # 2. Freeze inputs, study.json, and score_study.py
 uvx study-folio freeze experiments/prompt-ab/01-concise
 
@@ -71,7 +74,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: jakelongdsgn/study-folio@v0.3.4
+      - uses: jakelongdsgn/study-folio@v0.4.0
         with:
           root: experiments
 ```
@@ -83,7 +86,7 @@ Add hooks from [.pre-commit-hooks.yaml](https://github.com/jakelongdsgn/study-fo
 ```yaml
 repos:
   - repo: https://github.com/jakelongdsgn/study-folio
-    rev: v0.3.4
+    rev: v0.4.0
     hooks:
       - id: study-folio-verify
       - id: study-folio-index-verify
@@ -94,9 +97,11 @@ repos:
 | Client | Setup | Includes |
 | :--- | :--- | :--- |
 | Antigravity | `git clone https://github.com/jakelongdsgn/study-folio.git && agy plugin install ./study-folio` | Skill, `PreToolUse` hook, `rules/AGENTS.md`, `study-auditor` |
-| Claude Code | `claude --plugin-dir /path/to/study-folio` | Skill and `PreToolUse` hook (`Write`, `Edit`, `MultiEdit`, `NotebookEdit`, `Bash`) |
+| Claude Code | `/plugin marketplace add jakelongdsgn/study-folio`, then `/plugin install study-folio@study-folio` | Skill, `PreToolUse` hook (`Write`, `Edit`, `MultiEdit`, `NotebookEdit`, `Bash`), `study-auditor` |
 | Codex CLI | Copy `.codex/hooks.json` and `hooks/guard_ledger.py` into your repo and set `[features] hooks = true` | `PreToolUse` deny guardrails (`Bash`, `apply_patch`) |
 | Standalone skill | `npx skills add jakelongdsgn/study-folio` | Self-contained `skills/study-folio/` folder |
+
+To try a local clone in Claude Code for one session, run `claude --plugin-dir /path/to/study-folio`.
 
 See [guard_ledger.py](https://github.com/jakelongdsgn/study-folio/blob/main/hooks/guard_ledger.py) for hook rules and client mappings. The edit-guard hook is a workflow guardrail, not an OS-level security sandbox.
 

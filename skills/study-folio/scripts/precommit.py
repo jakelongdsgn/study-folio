@@ -98,15 +98,25 @@ def _find_enclosing_study(path: Path, bases: Sequence[Path]) -> Path | None:
     return None
 
 
+def _should_scan(path: Path) -> bool:
+    """Skip pruned and exempt folders, and symlinks that do not lead to a topic or study."""
+    if path.name in PRUNE_SCAN_DIRS or path.name.lower() in EXEMPT_DIRS:
+        return False
+    return not path.is_symlink() or (path / "topic.json").is_file() or _is_study_dir(path)
+
+
 def _scan_studies(root: Path) -> list[Path]:
+    """Find every study under root, including root itself and symlinked topics or studies."""
     found: list[Path] = []
-    root_resolved = root.resolve()
-    for dirpath, dirnames, _ in os.walk(root_resolved):
-        cur = Path(dirpath)
-        dirnames[:] = sorted(
-            d for d in dirnames if d not in PRUNE_SCAN_DIRS and d.lower() not in EXEMPT_DIRS
-        )
-        if cur != root_resolved and _is_study_dir(cur):
+    seen: set[Path] = set()
+    for dirpath, dirnames, _ in os.walk(root.resolve(), followlinks=True):
+        cur = Path(dirpath).resolve()
+        if cur in seen:
+            dirnames[:] = []
+            continue
+        seen.add(cur)
+        dirnames[:] = sorted(d for d in dirnames if _should_scan(Path(dirpath) / d))
+        if _is_study_dir(cur):
             found.append(cur)
             dirnames[:] = []
     return sorted(set(found))

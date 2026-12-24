@@ -197,6 +197,13 @@ class TestPrecommitWrapper(unittest.TestCase):
             shutil.copytree(EXAMPLE_TOPIC, topic)
             study = topic / "01-single-pass-hybrid"
 
+            # A missing TOPICS_INDEX.md fails
+            err_buf = io.StringIO()
+            with contextlib.redirect_stderr(err_buf):
+                self.assertEqual(precommit.main(["index", "--root", str(root)]), 1)
+            self.assertIn("TOPICS_INDEX.md is missing", err_buf.getvalue())
+            shutil.copy(EXAMPLE_TOPIC.parent / "TOPICS_INDEX.md", root / "TOPICS_INDEX.md")
+
             # Auto-discovers portfolio root from changed file inside topic/study
             out_buf = io.StringIO()
             with contextlib.redirect_stdout(out_buf):
@@ -244,6 +251,36 @@ class TestPrecommitWrapper(unittest.TestCase):
                 rc_bad = precommit.main(["index", str(study / "outputs" / "score.json")])
             self.assertEqual(rc_bad, 1)
             self.assertIn("Portfolio verification failed", err_buf.getvalue())
+
+    def test_verify_all_covers_root_study_and_symlinked_studies(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            real = Path(td) / "real"
+            shutil.copytree(EXAMPLE_TOPIC, real / "topic")
+            study = real / "topic" / "01-single-pass-hybrid"
+            study_json = study / "study.json"
+            study_json.write_text(study_json.read_text(encoding="utf-8").replace("1.15", "1.30"), encoding="utf-8")
+
+            roots = [study]
+            linked_study = Path(td) / "linked-study"
+            (linked_study / "topic").mkdir(parents=True)
+            linked_topic = Path(td) / "linked-topic"
+            linked_topic.mkdir()
+            try:
+                (linked_study / "topic" / study.name).symlink_to(study, target_is_directory=True)
+                (linked_topic / "topic").symlink_to(study.parent, target_is_directory=True)
+                (study.parent / "loop").symlink_to(study.parent, target_is_directory=True)
+                roots += [linked_study, linked_topic]
+            except OSError:  # Windows without symlink rights
+                pass
+            for root in roots:
+                err_buf = io.StringIO()
+                with contextlib.redirect_stderr(err_buf):
+                    self.assertEqual(precommit.main(["verify", "--all", "--check", "--root", str(root)]), 1, root)
+                self.assertIn("protocol_lock violation", err_buf.getvalue())
+
+    def test_action_runs_python_isolated_from_the_checkout(self) -> None:
+        action = (REPO_ROOT / "action.yml").read_text(encoding="utf-8")
+        self.assertIn('"$PYTHON_BIN" -I - <<', action)
 
     def test_direct_script_invocation(self) -> None:
         with tempfile.TemporaryDirectory() as td:
